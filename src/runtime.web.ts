@@ -21,14 +21,15 @@ export const connect: Runtime = async ({ identity, contracts, own, endpoint }, {
     const register = (tool: ModelContextTool) => context.registerTool(tool, { signal }).then(() => true, error => console.warn(`WebMCP did not accept the tool ${tool.name}:`, error));
     const offer = async (tool: ModelContextTool) => await register(tool) && offered.set(tool.name, tool);
     const offers = Object.entries<AnyPageTool>(tools).map(([name, tool]) => offer(pageTool(name, tool)));
-    const contracted = (name: string) => !contracts[own] || contracts[own].tools.some(tool => tool.name === name);
     const listed = client.listTools({ signal }).then(
       ({ tools: listed }) => {
+        const contract = contracts[own];
+        const contractedNames = contract && new Set(contract.tools.map(tool => tool.name));
         for (const tool of listed) {
           // MCP Apps: a tool whose visibility omits "model" must not reach the agent; absent means ["model", "app"].
           // https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx#resource-discovery
           // A typed client calls only its contract's tools, and an agent cannot write a file argument.
-          if (!visibleToModel(tool) || !contracted(tool.name)) continue;
+          if (!visibleToModel(tool) || (contractedNames && !contractedNames.has(tool.name))) continue;
           const inputSchema = withoutFiles(tool.inputSchema);
           if (typeof inputSchema === "object" && inputSchema !== null) offers.push(offer(serverTool(own, client, tool, inputSchema)));
         }
