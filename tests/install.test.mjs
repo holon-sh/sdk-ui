@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { generate } from "./typ.mjs";
 
 const repository = dirname(dirname(fileURLToPath(import.meta.url)));
 const fixtures = join(repository, "tests/fixtures");
@@ -36,7 +37,7 @@ before(() => {
     cwd: consumer,
     stdio: "inherit",
   });
-  cpSync(join(fixtures, "checkout"), join(consumer, "generated/holon-ui"), { recursive: true });
+  generate(join(fixtures, "checkout.json"), join(consumer, "generated/holon-ui"));
   copyFileSync(join(fixtures, "consumer.ts"), join(consumer, "consumer.ts"));
   cpSync(join(fixtures, "page"), consumer, { recursive: true });
   writeFileSync(join(consumer, "ui/texture.bin"), Buffer.alloc(5000));
