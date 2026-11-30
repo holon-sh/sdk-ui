@@ -2,7 +2,7 @@
 
 [![Docs](https://img.shields.io/badge/docs-holonlabs.ai-blue)](https://holonlabs.ai/docs/)
 
-Typed MCP clients for browser pages. One `connect()` serves a page as an MCP Apps view inside a host and as a web page that offers its tools to the browser's agent through WebMCP.
+`holon-ui` lets a browser page call your MCP server's tools, with type checking. The same page runs in two places. Inside an MCP Apps host, it appears next to a tool's result. On the open web, it is a regular page that can offer tools to the browser's AI agent through WebMCP.
 
 ## Install
 
@@ -37,7 +37,7 @@ server.registerTool(
 );
 ```
 
-`connect` from `#holon-ui` types the server's tools, so a wrong tool name, argument or result is a type error:
+The page connects and calls it. `holon types check` checks those calls against the server's tools, so a wrong tool name, argument, or result type fails the check:
 
 ```sh
 npx holon types check
@@ -51,7 +51,7 @@ const app = await connect();
 const { result } = await app.tools.greet({ name: "Ada" });
 
 await app.tools.great({ name: "Ada" });
-// error TS2551: Property 'great' does not exist on type '{ readonly greet: (input: { name: string; }, options?: ToolCallOptions | undefined) => Promise<{ result: string; }>; }'. Did you mean 'greet'?
+// error TS2551: Property 'great' does not exist on type '{ ... }'. Did you mean 'greet'?
 
 await app.tools.greet({ name: 42 });
 // error TS2322: Type 'number' is not assignable to type 'string'.
@@ -62,7 +62,7 @@ result.toFixed();
 
 ## Tools that run in the page
 
-`connect` offers them to whichever agent is present: the host's agent in an MCP Apps host, the browser's agent through WebMCP on a web page.
+A page can define its own tools for an AI agent to use, such as selecting shapes on a board the person is looking at. `connect` offers them to whichever agent is present, the host's agent or the browser's:
 
 ```ts
 const app = await connect({
@@ -78,20 +78,18 @@ const app = await connect({
 });
 ```
 
-`execute` also receives a `signal` that aborts when the agent cancels.
-
-On a web page, the browser's agent is also offered the server's tools that the generated clients know, leaving out those whose `_meta.ui.visibility` lacks `"model"` and those that need a file argument. In a host, its agent already has them.
+On a web page, the browser's agent can also use your server's tools. Inside a host, the host's agent already has them.
 
 ## The call that opened a view
 
-In an MCP Apps host, `app.opened` is the tool call that opened the view, with the output its tool returns. On a web page it is `undefined`.
+Inside an MCP Apps host, a page opens because a tool ran. `app.opened` is that tool call and its result. On a web page it is `undefined`.
 
 ```ts
 const opened = await app.opened;
 if (opened?.tool === "greet") greeting.value = opened.output.result;
 ```
 
-Host-only features are on `app.view`, the ext-apps `App`:
+Features that only exist inside a host are on `app.view`:
 
 ```ts
 if (app.view) app.view.onhostcontextchanged = ({ theme }) => { if (theme) document.documentElement.style.colorScheme = theme; };
@@ -99,7 +97,7 @@ if (app.view) app.view.onhostcontextchanged = ({ theme }) => { if (theme) docume
 
 ## Building the page
 
-`holon-ui/vite` builds `ui/index.html` twice in one `vite build`: the web page into `dist/web`, and the view into `dist/mcp/index.html`, one self-contained file in which `holon-ui` calls through the host:
+`holon-ui/vite` builds the page twice in one `vite build`, once as a web page and once as a single-file view for MCP Apps hosts:
 
 ```ts
 import { defineConfig } from "vite";
@@ -108,7 +106,7 @@ import { holon } from "holon-ui/vite";
 export default defineConfig({ plugins: [holon()] });
 ```
 
-`create-holon-app` sets this up. With another bundler, build the view with the `mcp-app` export condition.
+`create-holon-app` sets this up for you.
 
 ## Community
 
