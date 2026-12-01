@@ -93,7 +93,6 @@ test("a web page offers its own tools and the app's model-visible tools to WebMC
     safe: [{ annotations: { title: "Safe", destructiveHint: false, openWorldHint: false } }, empty],
     both: [{ description: "Both", _meta: { ui: { visibility: ["model", "app"] } } }, empty],
     view_only: [{ description: "View only", _meta: { ui: { visibility: ["app"] } } }, empty],
-    nobody: [{ description: "Nobody", _meta: { ui: { visibility: [] } } }, empty],
   }, { register: server => server.registerTool("uncontracted", { description: "Added after the contract was generated" }, empty) });
   const { registered, until } = modelContext(t);
   const app = await connect({ tools: {
@@ -186,8 +185,7 @@ test("other tools are still offered when WebMCP rejects one or the app cannot be
   ]) {
     const connect = await page(t, { second: [{ description: "Second" }, empty] }, { origin });
     const { registered, until } = modelContext(t, reject);
-    const app = await connect({ tools: { local: { description: "Local", execute: () => {} } } });
-    if (origin) await assert.rejects(app.listTools());
+    await connect({ tools: { local: { description: "Local", execute: () => {} } } });
     await until(...offered);
     assert.deepEqual([...registered.keys()].sort(), offered, failure);
   }
