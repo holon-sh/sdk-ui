@@ -9,8 +9,8 @@ import type { AnyPageTool, Opened, Runtime } from "./page.js";
 
 export { bindApps, ToolCallError };
 
-export const connect: Runtime = async ({ identity, contracts, own }, { tools = {}, view: { transport, ...options } = {} } = {}) => {
-  const bind = (session: ToolSession) => bindApps(identity, contracts, { [own]: { session } })[own];
+export const connect: Runtime = async ({ identity, own, contract }, { tools = {}, view: { transport, ...options } = {} } = {}) => {
+  const bind = (session: ToolSession) => bindApps(identity, { [own]: contract }, { [own]: { session } })[own];
   const app = new App({ name: identity.name, version: identity.version }, {}, options);
   const session: ToolSession = {
     callTool: (request, { signal, timeout } = {}) => app.callServerTool(request, { signal, timeout }),

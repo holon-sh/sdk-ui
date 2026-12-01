@@ -41,7 +41,7 @@ async function page(t, tools = {}, { register = () => {}, origin } = {}) {
   t.after(() => { delete globalThis.location; });
   const contract = { tools: Object.keys(served).map(name => ({ name, inputSchema: { type: "object" }, ...(name === "get_order" && { outputSchema: z.toJSONSchema(order.output) }) })) };
   return async options => {
-    const app = await connect({ identity, contracts: { checkout: contract }, own: "checkout", endpoint: "/mcp" }, options);
+    const app = await connect({ identity, own: "checkout", contract, endpoint: "/mcp" }, options);
     t.after(() => app.close());
     return app;
   };

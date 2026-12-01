@@ -34,7 +34,7 @@ export interface ConnectOptions<S extends Record<string, unknown> = {}, O extend
   /** The app's binding on a web page, in place of the generated one; its endpoint resolves against the page's origin. Ignored in an MCP Apps host. */
   web?: EndpointBinding;
 }
-type Client = ToolClient<any, any, any, any>;
+type Client = ToolClient<any, any, any, any, any>;
 /** The tool call that opened a view: typed by its tool, or untyped when the host does not say which tool it was. */
 export type Opened<C extends Client> =
   | { [K in keyof C["tools"] & string]: C["tools"][K] extends (input: infer I, ...rest: never[]) => Promise<infer O> ? { tool: K; input: I; output: O } : never }[keyof C["tools"] & string]
@@ -57,8 +57,8 @@ export type Page<C extends Client> =
 export type Connect<C extends Client> = <S extends Record<string, unknown> = {}, O extends Record<string, unknown> = {}>(options?: ConnectOptions<S, O> & { tools?: { [K in keyof C["tools"]]?: never }; batch?: "call_tools" extends keyof C["tools"] ? false : boolean }) => Promise<Page<C>>;
 export interface OwnApp {
   identity: Identity;
-  contracts: Record<string, Contract | null>;
   own: string;
+  contract: Contract | null;
   /** The app's MCP endpoint on the page's origin, such as "/mcp/checkout". */
   endpoint: string;
 }
