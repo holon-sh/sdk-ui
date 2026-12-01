@@ -1,7 +1,7 @@
 import type { Connect, ToolClient } from "holon-ui/runtime";
 import { z } from "zod";
 
-declare const connect: Connect<ToolClient<{ get_order: { orderId: string } }, { get_order: { total: number } }, {}>>;
+declare const connect: Connect<ToolClient<{ get_order: { orderId: string } }, { get_order: { total: number } }, {}, {}, {}>>;
 
 const app = await connect({
   tools: {

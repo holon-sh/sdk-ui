@@ -11,7 +11,7 @@ const identity = { name: "example.com/checkout", version: "1.2.0" };
 const summary = z.toJSONSchema(z.object({ total: z.number() }));
 const contract = {
   tools: [{ name: "get_order", inputSchema: z.toJSONSchema(z.strictObject({ id: z.string() }), { io: "input" }), outputSchema: summary }],
-  resources: [{ uri: "orders://summary", outputSchema: summary }],
+  resources: [{ name: "orders://summary", outputSchema: summary }],
 };
 
 // Opens the page as a view inside a real ext-apps host.
@@ -19,7 +19,7 @@ async function view(t, { hostContext, tools } = {}) {
   const bridge = new AppBridge(null, { name: "host", version: "1" }, {}, { hostContext });
   const [viewTransport, hostTransport] = InMemoryTransport.createLinkedPair();
   await bridge.connect(hostTransport);
-  const app = await connect({ identity, contracts: { checkout: contract }, own: "checkout", endpoint: "/mcp/checkout" }, { tools, view: { transport: viewTransport, autoResize: false } });
+  const app = await connect({ identity, own: "checkout", contract, endpoint: "/mcp/checkout" }, { tools, view: { transport: viewTransport, autoResize: false } });
   t.after(async () => { await app.close(); await bridge.close(); });
   return { app, bridge };
 }

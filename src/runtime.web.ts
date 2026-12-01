@@ -9,8 +9,8 @@ export { bindApps, ToolCallError };
 export type { AuthProvider, CallMetadata, CallOptions, Connect, ConnectOptions, Contract, CreateOptions, EndpointBinding, Identity, Opened, Page, PageTool, RuntimeClient, ToolClient, ToolResult } from "./page.js";
 
 /** Bind the page to its own app on the surface its build chose, and offer every tool to whichever agent is present. Most pages call the generated connect from #holon-ui. */
-export const connect: Runtime = async ({ identity, contracts, own, endpoint }, { tools = {}, batch = false, web = { endpoint } } = {}) => {
-  const client = bindApps(identity, contracts, { [own]: { ...web, endpoint: new URL(web.endpoint, location.origin) } })[own];
+export const connect: Runtime = async ({ identity, own, contract, endpoint }, { tools = {}, batch = false, web = { endpoint } } = {}) => {
+  const client = bindApps(identity, { [own]: contract }, { [own]: { ...web, endpoint: new URL(web.endpoint, location.origin) } })[own];
   const lifetime = new AbortController();
   const context = globalThis.document?.modelContext;
   // Offering tools is secondary to the page working: the page does not wait for it, and a failure is only reported.
@@ -23,7 +23,6 @@ export const connect: Runtime = async ({ identity, contracts, own, endpoint }, {
     const offers = Object.entries<AnyPageTool>(tools).map(([name, tool]) => offer(pageTool(name, tool)));
     const listed = client.listTools({ signal }).then(
       ({ tools: listed }) => {
-        const contract = contracts[own];
         const contractedNames = contract && new Set(contract.tools.map(tool => tool.name));
         for (const tool of listed) {
           // MCP Apps: a tool whose visibility omits "model" must not reach the agent; absent means ["model", "app"].
