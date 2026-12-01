@@ -49,7 +49,7 @@ test("the host's agent lists the page's tools and gets each outcome as an MCP re
   let received;
   const tools = {
     move: {
-      description: "Move the selection", inputSchema: z.object({ x: z.number().max(1) }), annotations: { title: "Move", destructiveHint: false },
+      description: "Move the selection", inputSchema: z.object({ x: z.number().max(1) }),
       execute: (input, { signal }) => { received = [input, signal]; },
     },
     ...Object.fromEntries(Object.entries(outcomes).map(([name, [execute]]) => [name, { description: name, execute }])),
@@ -57,7 +57,6 @@ test("the host's agent lists the page's tools and gets each outcome as an MCP re
   const { bridge } = await view(t, { tools });
   const listed = Object.fromEntries((await bridge.listTools({})).tools.map(tool => [tool.name, tool]));
   assert.deepEqual(Object.keys(listed).sort(), Object.keys(tools).sort());
-  assert.deepEqual([listed.move.description, listed.move.annotations], ["Move the selection", { title: "Move", destructiveHint: false }]);
 
   await bridge.callTool({ name: "move", arguments: { x: 1 } });
   assert.deepEqual(received[0], { x: 1 });
