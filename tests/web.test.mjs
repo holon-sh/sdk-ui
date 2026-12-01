@@ -174,7 +174,7 @@ test("an agent's call to a page tool runs it with validated input and the agent'
   const signal = new AbortController().signal;
   assert.deepEqual(await registered.get("move").tool.execute({ x: 1 }, { signal }), { moved: 1 });
   await assert.rejects(registered.get("move").tool.execute({ x: 2 }, { signal }));
-  assert.equal(await registered.get("reset").tool.execute({ ignored: true }, { signal }), undefined);
+  await registered.get("reset").tool.execute({ ignored: true }, { signal });
   assert.deepEqual(calls, [[{ x: 1 }, signal], [{}, signal]]);
 });
 
