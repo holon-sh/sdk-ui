@@ -64,7 +64,7 @@ function modelContext(t, reject = () => false) {
   return { registered, until };
 }
 
-test("a web page is no view and was opened by no call", async t => {
+test("a web page has no view and no opening call", async t => {
   const app = await (await page(t))();
   assert.equal(app.view, undefined);
   assert.equal(app.opened, undefined);
