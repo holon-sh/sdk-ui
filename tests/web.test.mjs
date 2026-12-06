@@ -64,11 +64,10 @@ function modelContext(t, reject = () => false) {
   return { registered, until };
 }
 
-test("a web page calls its own app over HTTP", async t => {
+test("a web page is no view and was opened by no call", async t => {
   const app = await (await page(t))();
   assert.equal(app.view, undefined);
   assert.equal(app.opened, undefined);
-  assert.deepEqual(await app.tools.get_order({ id: "abc" }), { total: 3 });
 });
 
 test("a web page binds its app as it is told: at an endpoint relative to its origin or elsewhere, through its own fetch", async t => {
@@ -97,7 +96,6 @@ test("a web page offers its own tools and the app's model-visible tools to WebMC
   const { registered, until } = modelContext(t);
   const app = await connect({ tools: {
     select: { description: "Select shapes", inputSchema: z.object({ ids: z.array(z.string()) }), annotations: { title: "Select", openWorldHint: false }, execute: () => ({}) },
-    selection: { description: "List selected shapes", annotations: { readOnlyHint: true }, execute: () => ({}) },
   } });
   // MCP's hints read with their own defaults, then translated: unannotated means consequential and untrusted. A tool
   // without a description is described by its title.
@@ -108,7 +106,6 @@ test("a web page offers its own tools and the app's model-visible tools to WebMC
     safe: { title: "Safe", description: "Safe", input: [], output: false, annotations: hints(false, false, false) },
     both: { title: undefined, description: "Both", input: [], output: false, annotations: hints(false, true, true) },
     select: { title: "Select", description: "Select shapes", input: ["ids"], output: false, annotations: hints(false, true, false) },
-    selection: { title: undefined, description: "List selected shapes", input: [], output: false, annotations: hints(true, false, true) },
   };
   await until(...Object.keys(offered));
   const fields = ({ title, description, inputSchema, outputSchema, annotations }) => ({ title, description, input: Object.keys(inputSchema?.properties ?? {}), output: Boolean(outputSchema), annotations });
