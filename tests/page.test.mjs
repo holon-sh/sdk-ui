@@ -41,6 +41,39 @@ test("vite build writes the web page and the view, one HTML file that calls its 
   assert.equal(view.indexOf("</style"), view.lastIndexOf("</style"));
 });
 
+test("vite build describes the app in its web page from its server.json, unless the page describes itself", () => {
+  const shell = read("ui/index.html");
+  const own = { "@context": "https://schema.org", "@type": "WebSite", name: "Checkout" };
+  const required = { name: "example.com/checkout", description: "Orders </script><!-- and totals", version: "1.2.0" };
+  const cases = [
+    { name: "no server.json", described: [] },
+    {
+      name: "every member",
+      server: { ...required, title: "Checkout", websiteUrl: "https://checkout.example.com", icons: [{ src: "https://checkout.example.com/icon.png", sizes: ["48x48"] }], repository: { url: "https://github.com/example/checkout", source: "github" } },
+      described: [{ "@context": "https://schema.org", "@type": "WebApplication", identifier: "example.com/checkout", name: "Checkout", description: "Orders </script><!-- and totals", softwareVersion: "1.2.0", url: "https://checkout.example.com", image: ["https://checkout.example.com/icon.png"], sameAs: "https://github.com/example/checkout" }],
+    },
+    {
+      name: "required members only",
+      server: required,
+      described: [{ "@context": "https://schema.org", "@type": "WebApplication", identifier: "example.com/checkout", description: "Orders </script><!-- and totals", softwareVersion: "1.2.0" }],
+    },
+    {
+      name: "a page with its own JSON-LD",
+      server: required,
+      page: shell.replace("</head>", `<script type="application/ld+json">${JSON.stringify(own)}</script></head>`),
+      described: [own],
+    },
+  ];
+  for (const { name, server, page: html = shell, described } of cases) {
+    rmSync(join(page, "server.json"), { force: true });
+    if (server) writeFileSync(join(page, "server.json"), JSON.stringify(server));
+    writeFileSync(join(page, "ui/index.html"), html);
+    build();
+    const blocks = [...read("dist/web/index.html").matchAll(/<script type="application\/ld\+json"[^>]*>(.*?)<\/script>/gs)].map(([, json]) => JSON.parse(json));
+    assert.deepEqual(blocks, described, name);
+  }
+});
+
 test("vite build fails when the view would need a file beside it", () => {
   writeFileSync(join(page, "ui/worker.js"), "");
   appendFileSync(join(page, "ui/main.js"), `new Worker(new URL("./worker.js", import.meta.url));\n`);
