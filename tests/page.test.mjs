@@ -25,7 +25,7 @@ const read = path => readFileSync(join(page, path), "utf8");
 
 test("connect's types narrow a page's tools, opened and view by its app's client", () => {
   execFileSync(process.execPath, [
-    join(repository, "node_modules/typescript/bin/tsc"), "--noEmit", "--strict", "--target", "es2023", "--types", "node",
+    join(repository, "node_modules/typescript/bin/tsc"), "--ignoreConfig", "--noEmit", "--strict", "--target", "es2023", "--types", "node",
     "--module", "nodenext", "tests/fixtures/consumer.ts",
   ], { cwd: repository, stdio: "inherit" });
 });
