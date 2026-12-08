@@ -11,7 +11,8 @@ export { bindApps, ToolCallError };
 
 export const connect: Runtime = async ({ identity, own, contract }, { tools = {}, view: { transport, ...options } = {} } = {}) => {
   const bind = (session: ToolSession) => bindApps(identity, { [own]: contract }, { [own]: { session } })[own];
-  const app = new App({ name: identity.name, version: identity.version }, {}, options);
+  // ext-apps turns autoResize on only when it gets no options at all, and without it a host leaves the view at its first height.
+  const app = new App({ name: identity.name, version: identity.version }, {}, { autoResize: true, ...options });
   const session: ToolSession = {
     callTool: (request, { signal, timeout } = {}) => app.callServerTool(request, { signal, timeout }),
     readResource: (request, { signal, timeout } = {}) => app.readServerResource(request, { signal, timeout }),
