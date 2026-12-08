@@ -14,14 +14,17 @@ const contract = {
   resources: [{ name: "orders://summary", outputSchema: summary }],
 };
 
-// Opens the page as a view inside a real ext-apps host.
-async function view(t, { hostContext, tools } = {}) {
+// Opens the page as a view inside a real ext-apps host, which records each size the view reports. Node has no document
+// to measure, so the views here leave size reports off unless their test gives them a document.
+async function view(t, { hostContext, tools, viewOptions = { autoResize: false } } = {}) {
   const bridge = new AppBridge(null, { name: "host", version: "1" }, {}, { hostContext });
+  const sizes = [];
+  bridge.onsizechange = size => sizes.push(size);
   const [viewTransport, hostTransport] = InMemoryTransport.createLinkedPair();
   await bridge.connect(hostTransport);
-  const app = await connect({ identity, own: "checkout", contract, endpoint: "/mcp/checkout" }, { tools, view: { transport: viewTransport, autoResize: false } });
+  const app = await connect({ identity, own: "checkout", contract, endpoint: "/mcp/checkout" }, { tools, view: { transport: viewTransport, ...viewOptions } });
   t.after(async () => { await app.close(); await bridge.close(); });
-  return { app, bridge };
+  return { app, bridge, sizes };
 }
 
 test("a view introduces itself, calls the app through the host, and disconnects on close", async t => {
@@ -87,4 +90,22 @@ test("an opening call that fails is no unhandled rejection when the page ignores
   await bridge.sendToolCancelled({});
   // Give node:test a turn to report an unhandled rejection.
   await new Promise(resolve => setImmediate(resolve));
+});
+
+test("a view reports its size to the host unless the page turns that off", async t => {
+  // A frame 640px wide around content 480px tall, as a browser measures them.
+  const browser = {
+    window: { innerWidth: 640 },
+    document: { documentElement: { style: { height: "" }, getBoundingClientRect: () => ({ height: 480 }) }, body: {} },
+    requestAnimationFrame: callback => callback(),
+    ResizeObserver: class { observe() {} disconnect() {} },
+  };
+  Object.assign(globalThis, browser);
+  t.after(() => { for (const name of Object.keys(browser)) delete globalThis[name]; });
+  const { sizes } = await view(t, { viewOptions: {} });
+  const { sizes: unreported } = await view(t, { viewOptions: { autoResize: false } });
+  // Let the host receive what the views sent.
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(sizes, [{ width: 640, height: 480 }]);
+  assert.deepEqual(unreported, []);
 });
