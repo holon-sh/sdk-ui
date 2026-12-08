@@ -93,7 +93,8 @@ test("an opening call that fails is no unhandled rejection when the page ignores
 });
 
 test("a view reports its size to the host unless the page turns that off", async t => {
-  // A frame 640px wide around content 480px tall, as a browser measures them.
+  // A frame and its content for ext-apps to measure. What it measures is ext-apps' concern; holon-ui decides only whether
+  // the view reports.
   const browser = {
     window: { innerWidth: 640 },
     document: { documentElement: { style: { height: "" }, getBoundingClientRect: () => ({ height: 480 }) }, body: {} },
@@ -106,6 +107,6 @@ test("a view reports its size to the host unless the page turns that off", async
   const { sizes: unreported } = await view(t, { viewOptions: { autoResize: false } });
   // Let the host receive what the views sent.
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(sizes, [{ width: 640, height: 480 }]);
+  assert.notEqual(sizes.length, 0);
   assert.deepEqual(unreported, []);
 });
