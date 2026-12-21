@@ -1,8 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Plugin } from "vite";
+import type { HtmlTagDescriptor, Plugin } from "vite";
 
-/** The members of a server.json (https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json) that describe the app to a reader of its page. */
 interface ServerDetail {
   name: string;
   title?: string;
@@ -13,7 +12,42 @@ interface ServerDetail {
   repository?: { url: string };
 }
 
-/** The app as a schema.org WebApplication (https://schema.org/WebApplication), whose properties are server.json's members; JSON leaves out those it does not declare. */
+interface PreviewMedia {
+  width: number;
+  height: number;
+  video: boolean;
+}
+
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const WEB_ONLY_PUBLIC = new Set(["og.png", "og.mp4", "og-player.html", "index.md", "robots.txt", "favicon.ico"]);
+
+const OG_PLAYER = `<!DOCTYPE html>
+<meta charset="utf-8">
+<style>html,body,video{margin:0;width:100%;height:100%;background:#000}video{object-fit:contain}</style>
+<video src="./og.mp4" poster="./og.png" autoplay loop muted playsinline></video>
+`;
+
+function readServer(project: string): ServerDetail | undefined {
+  const declaration = join(project, "server.json");
+  if (!existsSync(declaration)) return undefined;
+  return JSON.parse(readFileSync(declaration, "utf8")) as ServerDetail;
+}
+
+function readPreview(root: string): PreviewMedia | undefined {
+  const pngPath = join(root, "public", "og.png");
+  if (!existsSync(pngPath)) return undefined;
+  const bytes = readFileSync(pngPath);
+  if (bytes.length < 24 || !bytes.subarray(0, 8).equals(PNG_SIGNATURE) || bytes.toString("ascii", 12, 16) !== "IHDR") {
+    throw new Error(`holon-ui/vite: ${pngPath} is not a valid PNG image`);
+  }
+  const width = bytes.readUInt32BE(16);
+  const height = bytes.readUInt32BE(20);
+  if (width === 0 || height === 0) {
+    throw new Error(`holon-ui/vite: ${pngPath} has invalid PNG dimensions (${width}x${height})`);
+  }
+  return { width, height, video: existsSync(join(root, "public", "og.mp4")) };
+}
+
 function webApplication({ name, title, description, version, websiteUrl, icons, repository }: ServerDetail) {
   return {
     "@context": "https://schema.org",
@@ -28,24 +62,93 @@ function webApplication({ name, title, description, version, websiteUrl, icons, 
   };
 }
 
-/** Puts in each page a JSON-LD data block (https://www.w3.org/TR/json-ld11/#embedding-json-ld-in-html-documents) describing the app that the server.json beside ui declares, unless the page has one of its own. Escaping "<" keeps the text free of "<!--" and "</script" (https://html.spec.whatwg.org/multipage/scripting.html#restrictions-for-contents-of-script-elements). */
-function linkedData(): Plugin {
+function hasMeta(html: string, attr: "property" | "name", value: string): boolean {
+  const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`<meta\\b[^>]*\\b${attr}\\s*=\\s*["']${escaped}["']`, "i").test(html);
+}
+
+function titleFromHtml(html: string): string | undefined {
+  const match = /<title[^>]*>([^<]*)<\/title>/i.exec(html);
+  const value = match?.[1]?.trim();
+  return value || undefined;
+}
+
+function linkedDataAndPreview(): Plugin {
+  let rootDir = "";
   let project = "";
   return {
-    name: "holon:linked-data",
-    configResolved: ({ root }) => void (project = dirname(root)),
-    transformIndexHtml(html) {
-      const declaration = join(project, "server.json");
-      if (!existsSync(declaration) || /<script\b[^>]*\stype\s*=\s*["']?application\/ld\+json\b/i.test(html)) return [];
-      const children = JSON.stringify(webApplication(JSON.parse(readFileSync(declaration, "utf8")))).replaceAll("<", "\\u003c");
-      return [{ tag: "script", attrs: { type: "application/ld+json" }, children, injectTo: "head" }];
+    name: "holon:metadata",
+    configResolved(config) {
+      rootDir = config.root;
+      project = dirname(config.root);
+    },
+    transformIndexHtml(html, ctx) {
+      const server = readServer(project);
+      const tags: HtmlTagDescriptor[] = [];
+      if (server && !/<script\b[^>]*\stype\s*=\s*["']?application\/ld\+json\b/i.test(html)) {
+        const children = JSON.stringify(webApplication(server)).replaceAll("<", "\\u003c");
+        tags.push({ tag: "script", attrs: { type: "application/ld+json" }, children, injectTo: "head" });
+      }
+      const isMcp = (ctx as { environment?: { name?: string } }).environment?.name === "mcp";
+      const preview = !isMcp ? readPreview(rootDir) : undefined;
+      const base = server?.websiteUrl?.replace(/\/+$/, "");
+      if (preview && base) {
+        const title = server?.title || titleFromHtml(html) || server?.name || "";
+        const description = server?.description || "";
+        const meta: Array<["property" | "name", string, string]> = [
+          ["property", "og:type", "website"],
+          ["property", "og:url", `${base}/`],
+          ...(title ? [["property", "og:title", title] as ["property", string, string]] : []),
+          ...(description ? [["property", "og:description", description] as ["property", string, string]] : []),
+          ["property", "og:image", `${base}/og.png`],
+          ["property", "og:image:width", String(preview.width)],
+          ["property", "og:image:height", String(preview.height)],
+          ["name", "twitter:card", preview.video ? "player" : "summary_large_image"],
+          ["name", "twitter:image", `${base}/og.png`],
+          ...(preview.video ? [
+            ["property", "og:video", `${base}/og.mp4`] as ["property", string, string],
+            ["property", "og:video:type", "video/mp4"] as ["property", string, string],
+            ["property", "og:video:width", String(preview.width)] as ["property", string, string],
+            ["property", "og:video:height", String(preview.height)] as ["property", string, string],
+            ["name", "twitter:player", `${base}/og-player.html`] as ["name", string, string],
+            ["name", "twitter:player:width", String(preview.width)] as ["name", string, string],
+            ["name", "twitter:player:height", String(preview.height)] as ["name", string, string],
+          ] : []),
+        ];
+        for (const [attr, key, content] of meta) {
+          if (!hasMeta(html, attr, key)) {
+            tags.push({ tag: "meta", attrs: { [attr]: key, content }, injectTo: "head" });
+          }
+        }
+      }
+      return tags;
+    },
+    generateBundle(_, bundle) {
+      if (this.environment?.name === "mcp") return;
+      const server = readServer(project);
+      const preview = readPreview(rootDir);
+      if (preview?.video && !existsSync(join(rootDir, "public", "og-player.html")) && !("og-player.html" in bundle)) {
+        this.emitFile({ type: "asset", fileName: "og-player.html", source: OG_PLAYER });
+      }
+      if (!existsSync(join(rootDir, "public", "index.md")) && !("index.md" in bundle)) {
+        const page = bundle["index.html"];
+        const html = page?.type === "asset" && typeof page.source === "string" ? page.source : "";
+        const heading = server?.title || titleFromHtml(html) || server?.name;
+        if (heading) {
+          const lines = [`# ${heading}`];
+          if (server?.description) lines.push("", server.description);
+          if (server?.websiteUrl) lines.push("", server.websiteUrl);
+          this.emitFile({ type: "asset", fileName: "index.md", source: `${lines.join("\n")}\n` });
+        }
+      }
     },
   };
 }
 
-/** Builds the page in ui/index.html twice in one vite build: the web page into dist/web, and into dist/mcp the MCP Apps view, one self-contained HTML file whose holon-ui calls its app through the host. A view that would need a file beside it fails the build. Both describe the app in JSON-LD from the server.json beside ui, unless the page carries its own. */
+/** Builds the page in ui/index.html twice in one vite build: the web page into dist/web (with static JSON-LD, validated Open Graph preview tags, and an index.md twin), and into dist/mcp the MCP Apps view, one self-contained HTML file whose holon-ui calls its app through the host. */
 export function holon(): Plugin[] {
-  return [linkedData(), {
+  let rootDir = "";
+  return [linkedDataAndPreview(), {
     name: "holon",
     config: () => ({
       root: "ui",
@@ -64,7 +167,18 @@ export function holon(): Plugin[] {
         },
       },
     }),
+    configResolved(config) {
+      rootDir = config.root;
+    },
     applyToEnvironment: ({ name }) => name === "mcp",
+    buildStart() {
+      const publicDir = join(rootDir, "public");
+      if (!existsSync(publicDir)) return;
+      const dropped = readdirSync(publicDir).filter(name => !name.startsWith(".") && !WEB_ONLY_PUBLIC.has(name));
+      if (dropped.length > 0) {
+        this.warn(`holon-ui/vite: ui/public/ contains files not copied into dist/mcp (${dropped.join(", ")}); import assets needed by the MCP Apps view so Vite inlines them.`);
+      }
+    },
     resolveId: { order: "pre", handler: id => (id === "holon-ui/runtime" ? `${import.meta.dirname}/runtime.host.js` : null) },
     generateBundle: {
       order: "post",

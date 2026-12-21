@@ -1,7 +1,8 @@
 import type { Connect, ToolClient } from "holon-ui/runtime";
 import { z } from "zod";
 
-declare const connect: Connect<ToolClient<{ get_order: { orderId: string } }, { get_order: { total: number } }, {}, {}, {}>>;
+type FileInput = { id: string; mimeType: string; size: number };
+declare const connect: Connect<ToolClient<{ get_order: { orderId: string }; upload: { file: FileInput } }, { get_order: { total: number } }, {}, {}, {}>>;
 
 const app = await connect({
   tools: {
@@ -13,6 +14,16 @@ const app = await connect({
   },
 });
 (await app.tools.get_order({ orderId: "own" })).total.toFixed();
+if (app.view) {
+  // @ts-expect-error Host views cannot upload Blobs.
+  void app.tools.upload({ file: new Blob(["x"]) });
+  // @ts-expect-error Host views do not support elicit.
+  void app.tools.get_order({ orderId: "own" }, { elicit: async () => ({ action: "decline" }) });
+} else {
+  void app.tools.upload({ file: new Blob(["x"]) });
+}
+// @ts-expect-error batch option was removed.
+void connect({ batch: true });
 const opened = await app.opened;
 // @ts-expect-error Until narrowed by its tool, the output is not known.
 opened?.output.total;

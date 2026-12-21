@@ -1,41 +1,30 @@
-// holon-ui/runtime for a web page, a document of its own: package.json resolves to it unless the build sets mcp-app.
-// The page calls its app over HTTP, and the browser's agent, if any, learns every tool through WebMCP, because nothing
-// else tells it about them. https://webmachinelearning.github.io/webmcp/#dom-document-modelcontext
-import { fromJsonSchema, getDisplayName, type Tool, type ToolAnnotations } from "@modelcontextprotocol/client";
+import { getDisplayName, type Tool, type ToolAnnotations } from "@modelcontextprotocol/client";
 import { bindApps, ToolCallError, type RuntimeClient } from "holon-sh/runtime";
 import type { AnyPageTool, Runtime } from "./page.js";
 
 export { bindApps, ToolCallError };
-export type { AuthProvider, CallMetadata, CallOptions, Connect, ConnectOptions, Contract, CreateOptions, EndpointBinding, Identity, Opened, Page, PageTool, RuntimeClient, ToolClient, ToolResult } from "./page.js";
+export type { AuthProvider, CallMetadata, CallOptions, Connect, ConnectOptions, Contract, CreateOptions, EndpointBinding, HostCallOptions, HostClient, Identity, Opened, Page, PageTool, RuntimeClient, ToolClient, ToolResult } from "./page.js";
 
 /** Bind the page to its own app on the surface its build chose, and offer every tool to whichever agent is present. Most pages call the generated connect from #holon-ui. */
-export const connect: Runtime = async ({ identity, own, contract, endpoint }, { tools = {}, batch = false, web = { endpoint } } = {}) => {
+export const connect: Runtime = async ({ identity, own, contract, endpoint }, { tools = {}, web = { endpoint } } = {}) => {
   const client = bindApps(identity, { [own]: contract }, { [own]: { ...web, endpoint: new URL(web.endpoint, location.origin) } })[own];
   const lifetime = new AbortController();
   const context = globalThis.document?.modelContext;
-  // Offering tools is secondary to the page working: the page does not wait for it, and a failure is only reported.
-  // Aborting the lifetime unregisters every tool. https://webmachinelearning.github.io/webmcp/#dom-modelcontext-registertool
   if (context) {
     const { signal } = lifetime;
-    const offered = new Map<string, ModelContextTool>();
-    const register = (tool: ModelContextTool) => context.registerTool(tool, { signal }).then(() => true, error => console.warn(`WebMCP did not accept the tool ${tool.name}:`, error));
-    const offer = async (tool: ModelContextTool) => await register(tool) && offered.set(tool.name, tool);
-    const offers = Object.entries<AnyPageTool>(tools).map(([name, tool]) => offer(pageTool(name, tool)));
-    const listed = client.listTools({ signal }).then(
+    const register = (tool: ModelContextTool) => context.registerTool(tool, { signal }).catch(error => console.warn(`WebMCP did not accept the tool ${tool.name}:`, error));
+    for (const [name, tool] of Object.entries<AnyPageTool>(tools)) void register(pageTool(name, tool));
+    void client.listTools({ signal }).then(
       ({ tools: listed }) => {
         const contractedNames = contract && new Set(contract.tools.map(tool => tool.name));
         for (const tool of listed) {
-          // MCP Apps: a tool whose visibility omits "model" must not reach the agent; absent means ["model", "app"].
-          // https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx#resource-discovery
-          // A typed client calls only its contract's tools, and an agent cannot write a file argument.
           if (!visibleToModel(tool) || (contractedNames && !contractedNames.has(tool.name))) continue;
           const inputSchema = withoutFiles(tool.inputSchema);
-          if (typeof inputSchema === "object" && inputSchema !== null) offers.push(offer(serverTool(own, client, tool, inputSchema)));
+          if (typeof inputSchema === "object" && inputSchema !== null) void register(serverTool(own, client, tool, inputSchema));
         }
       },
       error => signal.aborted || console.warn(`Could not list the tools of ${own} for WebMCP:`, error),
     );
-    if (batch) listed.then(() => Promise.all(offers)).then(() => offered.size > 0 && register(batchTool(offered)));
   }
   return Object.freeze({ ...client, view: undefined, opened: undefined, close: async () => { lifetime.abort(); await client.close(); } });
 };
@@ -66,76 +55,126 @@ function pageTool(name: string, { description, inputSchema, outputSchema, annota
 
 function serverTool(own: string, client: RuntimeClient, tool: Tool, inputSchema: object): ModelContextTool {
   return {
-    // MCP lets a tool go without a description; WebMCP requires one.
     name: tool.name, title: tool.title ?? tool.annotations?.title, description: tool.description || getDisplayName(tool),
     inputSchema, outputSchema: tool.outputSchema, annotations: hints(tool.annotations),
     execute: async (input, { signal }) => {
       const result = await client.callTool({ name: tool.name, arguments: input }, { signal });
-      // An agent can only supply arguments, so it cannot answer a question the server asks back.
       if (result.resultType === "input_required" || result.isError) throw new ToolCallError(own, tool.name, result);
       return result.structuredContent ?? result.content;
     },
   };
 }
 
-type Calls = { calls: { tool: string; input: Record<string, unknown> }[] };
-
-function batchTool(offered: Map<string, ModelContextTool>): ModelContextTool {
-  const call = { type: "object", properties: { tool: { enum: [...offered.keys()] }, input: { type: "object" } }, required: ["tool", "input"] };
-  const inputSchema = { type: "object", properties: { calls: { type: "array", items: call } }, required: ["calls"] };
-  const { validate } = fromJsonSchema<Calls>(inputSchema)["~standard"];
-  const members = Object.fromEntries(offered);
-  const hinted = Object.values(members).map(tool => tool.annotations);
-  return {
-    name: "call_tools",
-    description: "Run several of this page's tools in order, in one call. Stops at the first that fails, and returns the outputs before it and its error.",
-    inputSchema,
-    annotations: {
-      readOnlyHint: hinted.every(hint => hint.readOnlyHint),
-      consequentialHint: hinted.some(hint => hint.consequentialHint),
-      untrustedContentHint: hinted.some(hint => hint.untrustedContentHint),
-    },
-    execute: async (input, client) => {
-      const outputs = [];
-      try {
-        const parsed = await validate(input);
-        if (parsed.issues) throw new Error(`Invalid arguments for call_tools: ${JSON.stringify(parsed.issues)}`);
-        for (const { tool, input } of parsed.value.calls) {
-          client.signal.throwIfAborted();
-          outputs.push(await members[tool].execute(input, client));
-        }
-      } catch (error) {
-        return { outputs, error: String(error) };
-      }
-      return { outputs };
-    },
-  };
-}
-
-// MCP's hints default to the cautious reading (not read-only, destructive, open-world); WebMCP's all default to false.
-// So each MCP hint is read with its own default, then translated, and an unannotated tool stays consequential.
-// https://modelcontextprotocol.io/specification/2026-07-28/schema#toolannotations
-// https://webmachinelearning.github.io/webmcp/#dictdef-toolannotations
 function hints(annotations?: ToolAnnotations): ModelContextTool["annotations"] {
   const readOnlyHint = annotations?.readOnlyHint === true;
   return { readOnlyHint, consequentialHint: !readOnlyHint && annotations?.destructiveHint !== false, untrustedContentHint: annotations?.openWorldHint !== false };
 }
 
 const FILE = Symbol("schema requires a file");
+const NULL_ONLY = Symbol("schema only permits null after stripping files");
 
-// An agent writes arguments as tokens, so it is not shown a file argument (x-mcp-file): an anyOf or oneOf branch that
-// holds one is left out, and a tool that still has one is not exposed.
-// https://github.com/modelcontextprotocol/experimental-ext-file-uploads/blob/main/specification/draft/file-uploads.md#file-arguments
-function withoutFiles(node: unknown, key?: string): unknown {
-  if (Array.isArray(node)) {
-    const items = node.map(item => withoutFiles(item));
-    if (!items.includes(FILE)) return items;
-    if (key !== "anyOf" && key !== "oneOf") return FILE;
-    const kept = items.filter(item => item !== FILE);
-    return kept.length ? kept : FILE;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function resolvePointer(root: unknown, ref: string): unknown {
+  if (!ref.startsWith("#/")) return undefined;
+  let current: unknown = root;
+  for (const part of ref.slice(2).split("/")) {
+    if (!isRecord(current)) return undefined;
+    current = current[decodeURIComponent(part).replaceAll("~1", "/").replaceAll("~0", "~")];
   }
-  if (typeof node !== "object" || node === null) return node;
-  if (Object.hasOwn(node, "x-mcp-file")) return FILE;
-  const entries = Object.entries(node).map(([key, value]) => [key, withoutFiles(value, key)]);
-  return entries.some(([, value]) => value === FILE) ? FILE : Object.fromEntries(entries);
+  return current;
+}
+
+function isNullSchema(node: unknown): boolean {
+  return isRecord(node) && node.type === "null" && Object.keys(node).length === 1;
+}
+
+function withoutFiles(root: unknown): unknown {
+  const visit = (node: unknown, seen: Set<string>): unknown => {
+    if (Array.isArray(node)) return node.map(item => visit(item, seen));
+    if (!isRecord(node)) return node;
+    if (Object.hasOwn(node, "x-mcp-file")) return FILE;
+
+    if (typeof node.$ref === "string" && node.$ref.startsWith("#/")) {
+      if (!seen.has(node.$ref)) {
+        const target = resolvePointer(root, node.$ref);
+        if (target !== undefined) {
+          const nextSeen = new Set(seen);
+          nextSeen.add(node.$ref);
+          const stripped = visit(target, nextSeen);
+          if (stripped === FILE || stripped === NULL_ONLY) return stripped;
+        }
+      }
+    }
+
+    const out: Record<string, unknown> = {};
+    const required = new Set(Array.isArray(node.required) ? node.required.filter((k): k is string => typeof k === "string") : []);
+    let hadProperties = false;
+    let strippedAnyProperty = false;
+    let remainingProperties = 0;
+
+    for (const [key, value] of Object.entries(node)) {
+      if ((key === "$defs" || key === "definitions") && isRecord(value)) {
+        const defs: Record<string, unknown> = {};
+        for (const [defName, defSchema] of Object.entries(value)) {
+          const stripped = visit(defSchema, seen);
+          if (stripped !== FILE && stripped !== NULL_ONLY) defs[defName] = stripped;
+        }
+        if (Object.keys(defs).length > 0) out[key] = defs;
+        continue;
+      }
+
+      if (key === "properties" && isRecord(value)) {
+        hadProperties = Object.keys(value).length > 0;
+        const props: Record<string, unknown> = {};
+        for (const [propName, propSchema] of Object.entries(value)) {
+          const stripped = visit(propSchema, seen);
+          if (stripped === FILE || stripped === NULL_ONLY) {
+            if (required.has(propName)) return FILE;
+            strippedAnyProperty = true;
+            continue;
+          }
+          props[propName] = stripped;
+          remainingProperties += 1;
+        }
+        if (hadProperties && strippedAnyProperty && remainingProperties === 0) return FILE;
+        out[key] = props;
+        continue;
+      }
+
+      if ((key === "anyOf" || key === "oneOf") && Array.isArray(value)) {
+        let strippedBranch = false;
+        const kept: unknown[] = [];
+        for (const branch of value) {
+          const stripped = visit(branch, seen);
+          if (stripped === FILE || stripped === NULL_ONLY) {
+            strippedBranch = true;
+          } else {
+            kept.push(stripped);
+          }
+        }
+        if (kept.length === 0) return FILE;
+        if (strippedBranch && kept.every(isNullSchema)) return NULL_ONLY;
+        out[key] = kept;
+        continue;
+      }
+
+      if (key === "allOf" && Array.isArray(value)) {
+        const kept = value.map(branch => visit(branch, seen));
+        if (kept.includes(FILE) || kept.includes(NULL_ONLY)) return FILE;
+        out[key] = kept;
+        continue;
+      }
+
+      const stripped = visit(value, seen);
+      if (stripped === FILE || stripped === NULL_ONLY) return FILE;
+      out[key] = stripped;
+    }
+
+    return out;
+  };
+
+  const result = visit(root, new Set());
+  return result === FILE || result === NULL_ONLY ? undefined : result;
 }

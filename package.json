@@ -35,16 +35,16 @@
     "test": "tsc && node --test --test-timeout=30000 tests/*.test.mjs && node --conditions=mcp-app --test --test-timeout=30000 tests/mcp-app/*.test.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/client": "^2.5.0",
+    "@modelcontextprotocol/client": "^2.6.0",
     "holon-sh": "^0.0.1-dev.63"
   },
   "peerDependencies": {
     "@modelcontextprotocol/ext-apps": "^2.0.0"
   },
   "devDependencies": {
-    "@modelcontextprotocol/ext-apps": "^2.0.4",
-    "@modelcontextprotocol/node": "2.1.2",
-    "@modelcontextprotocol/server": "2.5.0",
+    "@modelcontextprotocol/ext-apps": "^2.2.0",
+    "@modelcontextprotocol/node": "^2.1.3",
+    "@modelcontextprotocol/server": "^2.6.0",
     "@types/node": "^22.0.0",
     "typescript": "~7.0.2",
     "vite": "8.4.2",

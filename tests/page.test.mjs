@@ -74,6 +74,47 @@ test("vite build describes the app in its web page from its server.json, unless 
   }
 });
 
+test("vite build writes index.md twin and validated Open Graph preview tags + og-player.html", () => {
+  const pngHeader = Buffer.alloc(24);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(pngHeader, 0);
+  pngHeader.writeUInt32BE(13, 8);
+  pngHeader.write("IHDR", 12, "ascii");
+  pngHeader.writeUInt32BE(1200, 16);
+  pngHeader.writeUInt32BE(630, 20);
+
+  mkdirSync(join(page, "ui/public"), { recursive: true });
+  writeFileSync(join(page, "ui/public/og.png"), pngHeader);
+  writeFileSync(join(page, "ui/public/og.mp4"), "video");
+  writeFileSync(join(page, "server.json"), JSON.stringify({
+    name: "example.com/checkout",
+    title: "Checkout",
+    description: "Fast checkout app",
+    version: "1.0.0",
+    websiteUrl: "https://checkout.example.com/",
+  }));
+  build();
+
+  const html = read("dist/web/index.html");
+  assert.ok(html.includes('property="og:image" content="https://checkout.example.com/og.png"'));
+  assert.ok(html.includes('property="og:image:width" content="1200"'));
+  assert.ok(html.includes('property="og:image:height" content="630"'));
+  assert.ok(html.includes('name="twitter:player" content="https://checkout.example.com/og-player.html"'));
+  assert.ok(read("dist/web/og-player.html").includes("<video"));
+  assert.equal(read("dist/web/index.md"), "# Checkout\n\nFast checkout app\n\nhttps://checkout.example.com/\n");
+
+  // An authored index.md wins over the generated one.
+  writeFileSync(join(page, "ui/public/index.md"), "# Custom\n");
+  build();
+  assert.equal(read("dist/web/index.md"), "# Custom\n");
+
+  // Non-PNG bytes at og.png fail the build cleanly instead of emitting bogus dimensions.
+  writeFileSync(join(page, "ui/public/og.png"), Buffer.from("not a png at all 1234567890"));
+  assert.throws(build, /not a valid PNG/);
+
+  rmSync(join(page, "ui/public"), { recursive: true, force: true });
+  rmSync(join(page, "server.json"), { force: true });
+});
+
 test("vite build fails when the view would need a file beside it", () => {
   writeFileSync(join(page, "ui/worker.js"), "");
   appendFileSync(join(page, "ui/main.js"), `new Worker(new URL("./worker.js", import.meta.url));\n`);

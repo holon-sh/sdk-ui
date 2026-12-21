@@ -120,6 +120,8 @@ test("an agent is not shown file arguments, which it cannot write", async t => {
   const schemas = {
     upload: { type: "object", properties: { file } },
     linked: { type: "object", properties: { file: { $ref: "#/$defs/file" } }, $defs: { file } },
+    optional_file: { type: "object", properties: { title: { type: "string" }, attachment: { $ref: "#/$defs/file" }, nullable: { anyOf: [file, { type: "null" }] } }, required: ["title"], $defs: { file } },
+    unused_def: { type: "object", properties: { title: { type: "string" } }, $defs: { file } },
     source: { type: "object", properties: { source: { anyOf: [
       { oneOf: [{ type: "string" }, file] },
       { anyOf: [file, { type: "array", items: file }] },
@@ -128,9 +130,11 @@ test("an agent is not shown file arguments, which it cannot write", async t => {
   const connect = await page(t, Object.fromEntries(Object.entries(schemas).map(([name, schema]) => [name, [{ description: name, inputSchema: fromJsonSchema(schema) }, empty]])));
   const { registered, until } = modelContext(t);
   await connect();
-  await until("get_order", "source");
-  assert.deepEqual([...registered.keys()].sort(), ["get_order", "source"]);
+  await until("get_order", "optional_file", "unused_def", "source");
+  assert.deepEqual([...registered.keys()].sort(), ["get_order", "optional_file", "source", "unused_def"]);
   assert.deepEqual(registered.get("source").tool.inputSchema.properties, { source: { anyOf: [{ oneOf: [{ type: "string" }] }] } });
+  assert.deepEqual(registered.get("optional_file").tool.inputSchema.properties, { title: { type: "string" } });
+  assert.equal("$defs" in registered.get("unused_def").tool.inputSchema, false);
 });
 
 test("an agent's call to an app tool returns its output, fails as the tool did, and stops when cancelled", async t => {
