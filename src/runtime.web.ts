@@ -117,6 +117,7 @@ function withoutFiles(root: unknown): unknown {
     let hadProperties = false;
     let strippedAnyProperty = false;
     let remainingProperties = 0;
+    let maxItemsCap: number | undefined;
 
     for (const [key, value] of Object.entries(node)) {
       if ((key === "$defs" || key === "definitions") && isRecord(value)) {
@@ -171,9 +172,30 @@ function withoutFiles(root: unknown): unknown {
         continue;
       }
 
+      if (key === "prefixItems" && Array.isArray(value)) {
+        const kept: unknown[] = [];
+        for (const item of value) {
+          const stripped = visit(item, seen);
+          if (stripped === FILE || stripped === NULL_ONLY) {
+            const minItems = typeof node.minItems === "number" ? node.minItems : 0;
+            const minContains = node.contains !== undefined ? (typeof node.minContains === "number" ? node.minContains : 1) : 0;
+            if (minItems > kept.length || (kept.length === 0 && minContains > 0)) return FILE;
+            maxItemsCap = maxItemsCap === undefined ? kept.length : Math.min(maxItemsCap, kept.length);
+            break;
+          }
+          kept.push(stripped);
+        }
+        if (kept.length > 0) out[key] = kept;
+        continue;
+      }
+
       const stripped = visit(value, seen);
       if (stripped === FILE || stripped === NULL_ONLY) return FILE;
       out[key] = stripped;
+    }
+
+    if (maxItemsCap !== undefined) {
+      out.maxItems = typeof out.maxItems === "number" ? Math.min(out.maxItems, maxItemsCap) : maxItemsCap;
     }
 
     return out;
