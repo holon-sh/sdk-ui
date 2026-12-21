@@ -4,7 +4,8 @@ import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSy
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { serve as servePages } from "holon-sh/serve";
 
 const repository = dirname(dirname(fileURLToPath(import.meta.url)));
 const fixtures = join(repository, "tests/fixtures");
@@ -113,6 +114,53 @@ test("vite build writes index.md twin and validated Open Graph preview tags + og
 
   rmSync(join(page, "ui/public"), { recursive: true, force: true });
   rmSync(join(page, "server.json"), { force: true });
+});
+
+test("vite build converts HTML body to index.md and falls back to HTML title when server.json has none", async t => {
+  const original = read("ui/index.html");
+  t.after(() => {
+    writeFileSync(join(page, "ui/index.html"), original);
+    rmSync(join(page, "ui/public"), { recursive: true, force: true });
+    rmSync(join(page, "server.json"), { force: true });
+  });
+
+  // HTML title alone (no server.json, empty SPA body) emits # <title>.
+  rmSync(join(page, "server.json"), { force: true });
+  writeFileSync(join(page, "ui/index.html"), original);
+  build();
+  assert.equal(read("dist/web/index.md"), "# Checkout\n");
+
+  // server.json with name + description but no title uses HTML <title>, not server name.
+  writeFileSync(join(page, "server.json"), JSON.stringify({
+    name: "example.com/checkout",
+    description: "Fast checkout app",
+    version: "1.0.0",
+  }));
+  build();
+  assert.equal(read("dist/web/index.md"), "# Checkout\n\nFast checkout app\n");
+
+  // Real <main> content is converted to Markdown, excluding hidden elements, and served directly and via Accept negotiation.
+  writeFileSync(join(page, "ui/index.html"), original.replace(
+    '<output id="total"></output>',
+    '<main><h1>Checkout</h1><p>Return items within 30 days at <a href="/returns">Returns</a>.</p><p hidden>Hidden note</p></main>',
+  ));
+  build();
+  const expected = "# Checkout\n\nReturn items within 30 days at [Returns](/returns).\n";
+  assert.equal(read("dist/web/index.md"), expected);
+
+  const saved = process.env;
+  process.env = { ...saved, PORT: "0" };
+  const server = await servePages({ default: { fetch: async () => new Response(null, { status: 202 }) }, frontend: pathToFileURL(`${join(page, "dist/web")}/`) }).finally(() => { process.env = saved; });
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  assert.equal(await (await fetch(`${origin}/index.md`)).text(), expected);
+  assert.equal(await (await fetch(`${origin}/`, { headers: { accept: "text/markdown, text/html;q=0.9" } })).text(), expected);
+
+  // Authored ui/public/index.md still wins over converted HTML body.
+  mkdirSync(join(page, "ui/public"), { recursive: true });
+  writeFileSync(join(page, "ui/public/index.md"), "# Authored\n");
+  build();
+  assert.equal(read("dist/web/index.md"), "# Authored\n");
 });
 
 test("vite build fails when the view would need a file beside it", () => {

@@ -92,7 +92,11 @@ function isNullSchema(node: unknown): boolean {
 
 function withoutFiles(root: unknown): unknown {
   const visit = (node: unknown, seen: Set<string>): unknown => {
-    if (Array.isArray(node)) return node.map(item => visit(item, seen));
+    if (Array.isArray(node)) {
+      const items = node.map(item => visit(item, seen));
+      if (items.includes(FILE) || items.includes(NULL_ONLY)) return FILE;
+      return items;
+    }
     if (!isRecord(node)) return node;
     if (Object.hasOwn(node, "x-mcp-file")) return FILE;
 

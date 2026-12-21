@@ -1,5 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import TurndownService from "turndown";
 import type { HtmlTagDescriptor, Plugin } from "vite";
 
 interface ServerDetail {
@@ -67,10 +69,36 @@ function hasMeta(html: string, attr: "property" | "name", value: string): boolea
   return new RegExp(`<meta\\b[^>]*\\b${attr}\\s*=\\s*["']${escaped}["']`, "i").test(html);
 }
 
+interface DominoElement {
+  remove(): void;
+}
+interface DominoDocument {
+  title: string;
+  body: DominoElement | null;
+  querySelector(selector: string): DominoElement | null;
+  querySelectorAll(selector: string): DominoElement[];
+}
+const domino: { createDocument(html: string): DominoDocument } = createRequire(import.meta.url)("@mixmark-io/domino");
+const turndown = new TurndownService({ headingStyle: "atx" }).addRule("pre", {
+  filter: "pre",
+  replacement: (_, node) => {
+    const text = node.textContent ?? "";
+    const fence = "`".repeat(text.match(/`+/g)?.reduce((length, run) => Math.max(length, run.length + 1), 3) ?? 3);
+    return `\n\n${fence}\n${text}\n${fence}\n\n`;
+  },
+});
+
+function markdownFromHtml(html: string): { title?: string; body: string } {
+  const document = domino.createDocument(html);
+  const title = document.title.trim() || undefined;
+  for (const element of document.querySelectorAll('script, style, template, noscript, [hidden], [aria-hidden="true"]')) element.remove();
+  const target = document.querySelector("main") ?? document.body;
+  const body = target ? turndown.turndown(target as unknown as TurndownService.Node).trim() : "";
+  return { title, body };
+}
+
 function titleFromHtml(html: string): string | undefined {
-  const match = /<title[^>]*>([^<]*)<\/title>/i.exec(html);
-  const value = match?.[1]?.trim();
-  return value || undefined;
+  return domino.createDocument(html).title.trim() || undefined;
 }
 
 function linkedDataAndPreview(): Plugin {
@@ -123,24 +151,32 @@ function linkedDataAndPreview(): Plugin {
       }
       return tags;
     },
-    generateBundle(_, bundle) {
-      if (this.environment?.name === "mcp") return;
-      const server = readServer(project);
-      const preview = readPreview(rootDir);
-      if (preview?.video && !existsSync(join(rootDir, "public", "og-player.html")) && !("og-player.html" in bundle)) {
-        this.emitFile({ type: "asset", fileName: "og-player.html", source: OG_PLAYER });
-      }
-      if (!existsSync(join(rootDir, "public", "index.md")) && !("index.md" in bundle)) {
-        const page = bundle["index.html"];
-        const html = page?.type === "asset" && typeof page.source === "string" ? page.source : "";
-        const heading = server?.title || titleFromHtml(html) || server?.name;
-        if (heading) {
-          const lines = [`# ${heading}`];
-          if (server?.description) lines.push("", server.description);
-          if (server?.websiteUrl) lines.push("", server.websiteUrl);
-          this.emitFile({ type: "asset", fileName: "index.md", source: `${lines.join("\n")}\n` });
+    generateBundle: {
+      order: "post",
+      handler(_, bundle) {
+        if (this.environment?.name === "mcp") return;
+        const server = readServer(project);
+        const preview = readPreview(rootDir);
+        if (preview?.video && !existsSync(join(rootDir, "public", "og-player.html")) && !("og-player.html" in bundle)) {
+          this.emitFile({ type: "asset", fileName: "og-player.html", source: OG_PLAYER });
         }
-      }
+        if (!existsSync(join(rootDir, "public", "index.md")) && !("index.md" in bundle)) {
+          const page = bundle["index.html"];
+          const html = page?.type === "asset" && typeof page.source === "string" ? page.source : "";
+          const { title, body } = html ? markdownFromHtml(html) : { title: undefined, body: "" };
+          if (body) {
+            this.emitFile({ type: "asset", fileName: "index.md", source: `${body}\n` });
+          } else {
+            const heading = server?.title || title || server?.name;
+            if (heading) {
+              const lines = [`# ${heading}`];
+              if (server?.description) lines.push("", server.description);
+              if (server?.websiteUrl) lines.push("", server.websiteUrl);
+              this.emitFile({ type: "asset", fileName: "index.md", source: `${lines.join("\n")}\n` });
+            }
+          }
+        }
+      },
     },
   };
 }

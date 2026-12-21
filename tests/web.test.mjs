@@ -126,14 +126,17 @@ test("an agent is not shown file arguments, which it cannot write", async t => {
       { oneOf: [{ type: "string" }, file] },
       { anyOf: [file, { type: "array", items: file }] },
     ] } } },
+    required_tuple: { type: "object", properties: { pair: { type: "array", prefixItems: [{ type: "string" }, file] } }, required: ["pair"] },
+    optional_tuple: { type: "object", properties: { title: { type: "string" }, pair: { type: "array", prefixItems: [{ type: "string" }, file] } }, required: ["title"] },
   };
   const connect = await page(t, Object.fromEntries(Object.entries(schemas).map(([name, schema]) => [name, [{ description: name, inputSchema: fromJsonSchema(schema) }, empty]])));
   const { registered, until } = modelContext(t);
   await connect();
-  await until("get_order", "optional_file", "unused_def", "source");
-  assert.deepEqual([...registered.keys()].sort(), ["get_order", "optional_file", "source", "unused_def"]);
+  await until("get_order", "optional_file", "optional_tuple", "unused_def", "source");
+  assert.deepEqual([...registered.keys()].sort(), ["get_order", "optional_file", "optional_tuple", "source", "unused_def"]);
   assert.deepEqual(registered.get("source").tool.inputSchema.properties, { source: { anyOf: [{ oneOf: [{ type: "string" }] }] } });
   assert.deepEqual(registered.get("optional_file").tool.inputSchema.properties, { title: { type: "string" } });
+  assert.deepEqual(registered.get("optional_tuple").tool.inputSchema.properties, { title: { type: "string" } });
   assert.equal("$defs" in registered.get("unused_def").tool.inputSchema, false);
 });
 
