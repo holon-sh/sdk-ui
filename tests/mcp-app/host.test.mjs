@@ -52,17 +52,19 @@ test("the host's agent lists the page's tools and gets each outcome as an MCP re
   let received;
   const tools = {
     move: {
-      description: "Move the selection", inputSchema: z.object({ x: z.number().max(1) }),
-      execute: (input, { signal }) => { received = [input, signal]; },
+      description: "Move the selection", inputSchema: z.object({ x: z.number().max(1) }), outputSchema: z.object({ moved: z.number().min(0) }),
+      execute: (input, { signal }) => { received = [input, signal]; return { moved: input.x }; },
     },
     ...Object.fromEntries(Object.entries(outcomes).map(([name, [execute]]) => [name, { description: name, execute }])),
   };
   const { bridge } = await view(t, { tools });
   const listed = Object.fromEntries((await bridge.listTools({})).tools.map(tool => [tool.name, tool]));
   assert.deepEqual(Object.keys(listed).sort(), Object.keys(tools).sort());
+  assert.ok(listed.move.outputSchema);
 
-  await bridge.callTool({ name: "move", arguments: { x: 1 } });
-  assert.deepEqual(received[0], { x: 1 });
+  assert.deepEqual((await bridge.callTool({ name: "move", arguments: { x: 1 } })).structuredContent, { moved: 1 });
+  assert.equal((await bridge.callTool({ name: "move", arguments: { x: -1 } })).isError, true);
+  assert.deepEqual(received[0], { x: -1 });
   assert.ok(received[1] instanceof AbortSignal);
   for (const [name, [, expected]] of Object.entries(outcomes)) {
     const { content, structuredContent, isError } = await bridge.callTool({ name, arguments: {} });

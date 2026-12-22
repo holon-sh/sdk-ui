@@ -5,7 +5,7 @@
 import { App } from "@modelcontextprotocol/ext-apps";
 import type { BaseContext, CallToolResult, StandardSchemaV1 } from "@modelcontextprotocol/client";
 import { bindApps, ToolCallError, type RuntimeClient, type ToolSession } from "holon-sh/runtime";
-import type { AnyPageTool, Opened, Runtime } from "./page.js";
+import { validate, type AnyPageTool, type Opened, type Runtime } from "./page.js";
 
 export { bindApps, ToolCallError };
 
@@ -19,13 +19,13 @@ export const connect: Runtime = async ({ identity, own, contract }, { tools = {}
   };
   // Registered before connecting, so the view declares the tools capability in ui/initialize.
   for (const [name, { description, inputSchema, outputSchema, annotations, execute }] of Object.entries<AnyPageTool>(tools)) {
-    const output = outputSchema?.["~standard"];
     const run = async (input: unknown, { mcpReq: { signal } }: BaseContext): Promise<CallToolResult> => {
       try {
-        const result = await execute(input, { signal });
-        const checked = output ? await output.validate(result) : { value: result };
-        if (checked.issues) throw new Error(`Invalid output for ${name}: ${JSON.stringify(checked.issues)}`);
-        return toolResult(checked.value);
+        const raw = await execute(input, { signal });
+        const value = outputSchema ? await validate(outputSchema, raw, `output for ${name}`) : raw;
+        if (value === undefined) return { content: [] };
+        const structured = typeof value === "object" && value !== null && !Array.isArray(value);
+        return { content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) }], ...(structured && { structuredContent: value }) };
       } catch (error) {
         // A tool's own failure is a result the agent can read, not a protocol error.
         // https://modelcontextprotocol.io/specification/2026-07-28/server/tools#error-handling
@@ -33,7 +33,7 @@ export const connect: Runtime = async ({ identity, own, contract }, { tools = {}
       }
     };
     // ext-apps validates input against inputSchema first, and calls a tool without one with the request context alone.
-    const listed = output && { "~standard": { ...output, validate: (value: unknown) => ({ value }) } };
+    const listed = outputSchema && { "~standard": { ...outputSchema["~standard"], validate: (value: unknown) => ({ value }) } };
     if (inputSchema) app.registerTool<StandardSchemaV1 | undefined, StandardSchemaV1>(name, { description, inputSchema, outputSchema: listed, annotations }, run);
     else app.registerTool<StandardSchemaV1 | undefined>(name, { description, outputSchema: listed, annotations }, extra => run({}, extra));
   }
@@ -56,13 +56,6 @@ export const connect: Runtime = async ({ identity, own, contract }, { tools = {}
   });
   // A page that never reads opened must not see an unhandled rejection.
   opened.catch(() => {});
-  const client = bind(session);
   // Closing the view removes its tools from the host.
-  return Object.freeze({ tools: client.tools, callTool: client.callTool, resources: client.resources, view: app, opened, close: () => app.close() });
+  return Object.freeze({ ...bind(session), view: app, opened, close: () => app.close() });
 };
-
-function toolResult(value: unknown): CallToolResult {
-  if (value === undefined) return { content: [] };
-  const structured = typeof value === "object" && value !== null && !Array.isArray(value);
-  return { content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) }], ...(structured && { structuredContent: value }) };
-}
