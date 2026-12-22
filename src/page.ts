@@ -1,8 +1,6 @@
 import type { App, AppOptions } from "@modelcontextprotocol/ext-apps";
 import type { StandardSchemaV1, StandardSchemaWithJSON, ToolAnnotations } from "@modelcontextprotocol/client";
 import type { EndpointBinding, Identity, Contract, RuntimeClient, SessionClient, ToolClient } from "holon-sh/runtime";
-export type { CreateOptions, EndpointBinding, Identity, Contract, RuntimeClient } from "holon-sh/runtime";
-export type { AuthProvider, CallOptions, CallMetadata, ToolResult, ToolClient } from "holon-sh/runtime";
 
 /** A tool the page declares. It runs in the browser and acts on what the person is looking at. S and O are its input and output schemas' types. */
 export interface PageTool<S = undefined, O = undefined> {
@@ -16,13 +14,7 @@ export interface PageTool<S = undefined, O = undefined> {
   /** Receives validated input. Returns a JSON value, or a promise of one; throwing reports failure. signal aborts when the agent cancels. */
   execute(input: S extends StandardSchemaV1 ? StandardSchemaV1.InferOutput<S> : Record<string, never>, options: { signal: AbortSignal }): O extends StandardSchemaV1 ? StandardSchemaV1.InferInput<O> | Promise<StandardSchemaV1.InferInput<O>> : unknown;
 }
-export interface AnyPageTool {
-  description: string;
-  inputSchema?: StandardSchemaWithJSON;
-  outputSchema?: StandardSchemaWithJSON;
-  annotations?: ToolAnnotations;
-  execute(input: unknown, options: { signal: AbortSignal }): unknown;
-}
+export type AnyPageTool = PageTool<StandardSchemaWithJSON, StandardSchemaWithJSON>;
 // S and O are inferred per tool. A tool without a schema leaves its slot unknown, so the slots are unconstrained.
 export interface ConnectOptions<S extends Record<string, unknown> = {}, O extends Record<string, unknown> = {}> {
   /** Page tools by name, offered to the host's agent in an MCP Apps host and to the browser's agent through WebMCP. */
@@ -63,3 +55,9 @@ export interface OwnApp {
   endpoint: string;
 }
 export type Runtime = <S extends Record<string, unknown> = {}, O extends Record<string, unknown> = {}>(app: OwnApp, options?: ConnectOptions<S, O>) => Promise<Page<RuntimeClient>>;
+
+export async function validate<T>(schema: StandardSchemaV1<unknown, T>, value: unknown, label: string): Promise<T> {
+  const result = await schema["~standard"].validate(value);
+  if (result.issues) throw new Error(`Invalid ${label}: ${JSON.stringify(result.issues)}`);
+  return result.value;
+}

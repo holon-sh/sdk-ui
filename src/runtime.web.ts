@@ -3,10 +3,11 @@
 // else tells it about them. https://webmachinelearning.github.io/webmcp/#dom-document-modelcontext
 import { fromJsonSchema, getDisplayName, type Tool, type ToolAnnotations } from "@modelcontextprotocol/client";
 import { bindApps, ToolCallError, type RuntimeClient } from "holon-sh/runtime";
-import type { AnyPageTool, Runtime } from "./page.js";
+import { validate, type AnyPageTool, type Runtime } from "./page.js";
 
 export { bindApps, ToolCallError };
-export type { AuthProvider, CallMetadata, CallOptions, Connect, ConnectOptions, Contract, CreateOptions, EndpointBinding, Identity, Opened, Page, PageTool, RuntimeClient, ToolClient, ToolResult } from "./page.js";
+export type { AuthProvider, CallMetadata, CallOptions, Contract, CreateOptions, EndpointBinding, Identity, RuntimeClient, ToolClient, ToolResult } from "holon-sh/runtime";
+export type { Connect, ConnectOptions, Opened, Page, PageTool } from "./page.js";
 
 /** Bind the page to its own app on the surface its build chose, and offer every tool to whichever agent is present. Most pages call the generated connect from #holon-ui. */
 export const connect: Runtime = async ({ identity, own, contract, endpoint }, { tools = {}, batch = false, web = { endpoint } } = {}) => {
@@ -28,9 +29,12 @@ export const connect: Runtime = async ({ identity, own, contract, endpoint }, { 
           // MCP Apps: a tool whose visibility omits "model" must not reach the agent; absent means ["model", "app"].
           // https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx#resource-discovery
           // A typed client calls only its contract's tools, and an agent cannot write a file argument.
-          if (!visibleToModel(tool) || (contractedNames && !contractedNames.has(tool.name))) continue;
+          if (contractedNames && !contractedNames.has(tool.name)) continue;
+          const ui = tool._meta?.ui;
+          const visibility = typeof ui === "object" && ui !== null && "visibility" in ui ? ui.visibility : undefined;
+          if (visibility != null && (!Array.isArray(visibility) || !visibility.includes("model"))) continue;
           const inputSchema = withoutFiles(tool.inputSchema);
-          if (typeof inputSchema === "object" && inputSchema !== null) offers.push(offer(serverTool(own, client, tool, inputSchema)));
+          if (inputSchema !== FILE) offers.push(offer(serverTool(own, client, tool, inputSchema)));
         }
       },
       error => signal.aborted || console.warn(`Could not list the tools of ${own} for WebMCP:`, error),
@@ -40,26 +44,14 @@ export const connect: Runtime = async ({ identity, own, contract, endpoint }, { 
   return Object.freeze({ ...client, view: undefined, opened: undefined, close: async () => { lifetime.abort(); await client.close(); } });
 };
 
-function visibleToModel(tool: Tool): boolean {
-  const ui = tool._meta?.ui;
-  const visibility = typeof ui === "object" && ui !== null && "visibility" in ui ? ui.visibility ?? ["model"] : ["model"];
-  return Array.isArray(visibility) && visibility.includes("model");
-}
-
 function pageTool(name: string, { description, inputSchema, outputSchema, annotations, execute }: AnyPageTool): ModelContextTool {
-  const standard = inputSchema?.["~standard"];
-  const output = outputSchema?.["~standard"];
   return {
     name, title: annotations?.title, description, annotations: hints(annotations),
-    inputSchema: standard?.jsonSchema.input({ target: "draft-2020-12" }),
-    outputSchema: output?.jsonSchema.output({ target: "draft-2020-12" }),
+    inputSchema: inputSchema?.["~standard"].jsonSchema.input({ target: "draft-2020-12" }),
+    outputSchema: outputSchema?.["~standard"].jsonSchema.output({ target: "draft-2020-12" }),
     execute: async (input, { signal }) => {
-      const parsed = standard ? await standard.validate(input) : { value: {} };
-      if (parsed.issues) throw new Error(`Invalid arguments for ${name}: ${JSON.stringify(parsed.issues)}`);
-      const result = await execute(parsed.value, { signal });
-      const checked = output ? await output.validate(result) : { value: result };
-      if (checked.issues) throw new Error(`Invalid output for ${name}: ${JSON.stringify(checked.issues)}`);
-      return checked.value;
+      const result = await execute(inputSchema ? await validate(inputSchema, input, `arguments for ${name}`) : {}, { signal });
+      return outputSchema ? validate(outputSchema, result, `output for ${name}`) : result;
     },
   };
 }
@@ -78,31 +70,26 @@ function serverTool(own: string, client: RuntimeClient, tool: Tool, inputSchema:
   };
 }
 
-type Calls = { calls: { tool: string; input: Record<string, unknown> }[] };
-
 function batchTool(offered: Map<string, ModelContextTool>): ModelContextTool {
   const call = { type: "object", properties: { tool: { enum: [...offered.keys()] }, input: { type: "object" } }, required: ["tool", "input"] };
   const inputSchema = { type: "object", properties: { calls: { type: "array", items: call } }, required: ["calls"] };
-  const { validate } = fromJsonSchema<Calls>(inputSchema)["~standard"];
-  const members = Object.fromEntries(offered);
-  const hinted = Object.values(members).map(tool => tool.annotations);
+  const schema = fromJsonSchema<{ calls: { tool: string; input: Record<string, unknown> }[] }>(inputSchema);
+  const members = [...offered.values()];
   return {
     name: "call_tools",
     description: "Run several of this page's tools in order, in one call. Stops at the first that fails, and returns the outputs before it and its error.",
     inputSchema,
     annotations: {
-      readOnlyHint: hinted.every(hint => hint.readOnlyHint),
-      consequentialHint: hinted.some(hint => hint.consequentialHint),
-      untrustedContentHint: hinted.some(hint => hint.untrustedContentHint),
+      readOnlyHint: members.every(tool => tool.annotations.readOnlyHint),
+      consequentialHint: members.some(tool => tool.annotations.consequentialHint),
+      untrustedContentHint: members.some(tool => tool.annotations.untrustedContentHint),
     },
     execute: async (input, client) => {
       const outputs = [];
       try {
-        const parsed = await validate(input);
-        if (parsed.issues) throw new Error(`Invalid arguments for call_tools: ${JSON.stringify(parsed.issues)}`);
-        for (const { tool, input } of parsed.value.calls) {
+        for (const { tool, input: args } of (await validate(schema, input, "arguments for call_tools")).calls) {
           client.signal.throwIfAborted();
-          outputs.push(await members[tool].execute(input, client));
+          outputs.push(await offered.get(tool)!.execute(args, client));
         }
       } catch (error) {
         return { outputs, error: String(error) };
@@ -126,16 +113,19 @@ const FILE = Symbol("schema requires a file");
 // An agent writes arguments as tokens, so it is not shown a file argument (x-mcp-file): an anyOf or oneOf branch that
 // holds one is left out, and a tool that still has one is not exposed.
 // https://github.com/modelcontextprotocol/experimental-ext-file-uploads/blob/main/specification/draft/file-uploads.md#file-arguments
-function withoutFiles(node: unknown, key?: string): unknown {
+function withoutFiles(node: object): Record<string, unknown> | typeof FILE {
+  if (Object.hasOwn(node, "x-mcp-file")) return FILE;
+  const entries = Object.entries(node).map(([key, value]): [string, unknown] => [key, stripFiles(value, key)]);
+  return entries.some(([, value]) => value === FILE) ? FILE : Object.fromEntries(entries);
+}
+
+function stripFiles(node: unknown, key?: string): unknown {
   if (Array.isArray(node)) {
-    const items = node.map(item => withoutFiles(item));
+    const items = node.map(item => stripFiles(item));
     if (!items.includes(FILE)) return items;
     if (key !== "anyOf" && key !== "oneOf") return FILE;
     const kept = items.filter(item => item !== FILE);
     return kept.length ? kept : FILE;
   }
-  if (typeof node !== "object" || node === null) return node;
-  if (Object.hasOwn(node, "x-mcp-file")) return FILE;
-  const entries = Object.entries(node).map(([key, value]) => [key, withoutFiles(value, key)]);
-  return entries.some(([, value]) => value === FILE) ? FILE : Object.fromEntries(entries);
+  return typeof node === "object" && node !== null ? withoutFiles(node) : node;
 }
