@@ -176,7 +176,8 @@ function withoutFiles(root: object): object | undefined {
 
       // A tuple may end before its first file, which items can hold too: it describes the positions after prefixItems.
       if (key === "prefixItems" && Array.isArray(value)) {
-        const slots = [...value, node.items].map(item => visit(item, seen));
+        const rest = visit(node.items, seen);
+        const slots = [...value.map(item => visit(item, seen)), rest];
         const end = slots.findIndex(item => item === FILE || item === NULL_ONLY);
         if (end >= 0) {
           const minItems = typeof node.minItems === "number" ? node.minItems : 0;
@@ -186,14 +187,10 @@ function withoutFiles(root: object): object | undefined {
         }
         const kept = slots.slice(0, end < 0 ? value.length : end);
         if (kept.length > 0) out[key] = kept;
+        if (rest !== undefined && rest !== FILE && rest !== NULL_ONLY) out.items = rest;
         continue;
       }
-
-      if (key === "items" && Array.isArray(node.prefixItems)) {
-        const stripped = visit(value, seen);
-        if (stripped !== FILE && stripped !== NULL_ONLY) out[key] = stripped;
-        continue;
-      }
+      if (key === "items" && Array.isArray(node.prefixItems)) continue;
 
       const stripped = visit(value, seen);
       if (stripped === FILE || stripped === NULL_ONLY) return FILE;
