@@ -73,7 +73,7 @@ export function holon(): Plugin[] {
           // https://www.w3.org/TR/png-3/#5PNG-file-signature
           if (png.toString("latin1", 0, 16) !== "\x89PNG\r\n\x1a\n\0\0\0\rIHDR") this.error("holon-ui/vite found no PNG image in og.png");
           const size = (name: string) => ({ [`${name}:width`]: png.readUInt32BE(16), [`${name}:height`]: png.readUInt32BE(20) });
-          const base = server.websiteUrl.replace(/\/*$/, "/");
+          const base = server.websiteUrl.replace(/\/*(index\.html)?([?#].*)?$/, "/");
           const video = isPublic("og.mp4");
           const own = new Set(Array.from(document.querySelectorAll("meta"), meta => meta.getAttribute("property") ?? meta.getAttribute("name")));
           const tags = Object.entries({
@@ -87,7 +87,6 @@ export function holon(): Plugin[] {
             ...(video && {
               "og:video": `${base}og.mp4`,
               "og:video:type": "video/mp4",
-              ...size("og:video"),
               "twitter:player": `${base}og-player.html`,
               ...size("twitter:player"),
             }),
