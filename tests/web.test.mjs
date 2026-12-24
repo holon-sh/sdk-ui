@@ -64,22 +64,14 @@ function modelContext(t, reject = () => false) {
   return { registered, until };
 }
 
-test("a web page has no view and no opening call", async t => {
-  const app = await (await page(t))();
-  assert.equal(app.view, undefined);
-  assert.equal(app.opened, undefined);
-});
-
-test("a web page binds its app as it is told: at an endpoint relative to its origin or elsewhere, through its own fetch", async t => {
+test("a web page has no view or opening call, and binds its app at a relative or absolute endpoint with its own fetch", async t => {
   const connect = await page(t);
-  const sent = [];
-  const fetchSent = (input, init) => {
-    sent.push(input);
-    return fetch(input, init);
-  };
-  const here = await connect({ web: { endpoint: "/mcp", fetch: fetchSent } });
+  const customFetch = t.mock.fn(fetch);
+  const here = await connect({ web: { endpoint: "/mcp", fetch: customFetch } });
+  assert.equal(here.view, undefined);
+  assert.equal(here.opened, undefined);
   assert.deepEqual(await here.tools.get_order({ id: "abc" }), { total: 3 });
-  assert.notEqual(sent.length, 0);
+  assert.notEqual(customFetch.mock.callCount(), 0);
   const { origin } = globalThis.location;
   globalThis.location = { origin: "http://127.0.0.1:9" };
   const elsewhere = await connect({ web: { endpoint: `${origin}/mcp` } });
@@ -170,19 +162,20 @@ test("an agent's call to an app tool returns its output, fails as the tool did, 
   await assert.rejects(slow);
 });
 
-test("an agent's call to a page tool runs it with validated input and the agent's signal", async t => {
+test("an agent's call to a page tool runs it with validated input and output and the agent's signal", async t => {
   const connect = await page(t);
   const { registered } = modelContext(t);
   const calls = [];
   await connect({ tools: {
-    move: { description: "Move", inputSchema: z.object({ x: z.number().max(1) }), execute: (input, { signal }) => { calls.push([input, signal]); return { moved: input.x }; } },
+    move: { description: "Move", inputSchema: z.object({ x: z.number().max(1) }), outputSchema: z.object({ moved: z.number().min(0) }), execute: (input, { signal }) => { calls.push([input, signal]); return { moved: input.x }; } },
     reset: { description: "Reset", execute: (input, { signal }) => { calls.push([input, signal]); } },
   } });
   const signal = new AbortController().signal;
   assert.deepEqual(await registered.get("move").tool.execute({ x: 1 }, { signal }), { moved: 1 });
-  await assert.rejects(registered.get("move").tool.execute({ x: 2 }, { signal }));
+  await assert.rejects(registered.get("move").tool.execute({ x: 2 }, { signal }), /Invalid arguments for move/);
+  await assert.rejects(registered.get("move").tool.execute({ x: -1 }, { signal }), /Invalid output for move/);
   await registered.get("reset").tool.execute({ ignored: true }, { signal });
-  assert.deepEqual(calls, [[{ x: 1 }, signal], [{}, signal]]);
+  assert.deepEqual(calls, [[{ x: 1 }, signal], [{ x: -1 }, signal], [{}, signal]]);
 });
 
 test("other tools are still offered when WebMCP rejects one or the app cannot be listed", async t => {
