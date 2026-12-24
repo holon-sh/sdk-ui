@@ -93,7 +93,7 @@ export function holon(): Plugin[] {
   return [{
     name: "holon:metadata",
     configResolved: config => void (root = config.root),
-    transformIndexHtml(html, ctx) {
+    transformIndexHtml(html) {
       const server = readServer(root);
       const tags: HtmlTagDescriptor[] = [];
       // Puts in each page a JSON-LD data block (https://www.w3.org/TR/json-ld11/#embedding-json-ld-in-html-documents)
@@ -114,8 +114,9 @@ export function holon(): Plugin[] {
         }).replaceAll("<", "\\u003c");
         tags.push({ tag: "script", attrs: { type: "application/ld+json" }, children, injectTo: "head" });
       }
-      const isMcp = (ctx as { environment?: { name?: string } }).environment?.name === "mcp";
-      const preview = !isMcp ? readPreview(root) : undefined;
+      // Vite's types leave out the environment, which only a build has.
+      const isMcp = (this as { environment?: { name: string } }).environment?.name === "mcp";
+      const preview = isMcp ? undefined : readPreview(root);
       const base = server?.websiteUrl?.replace(/\/+$/, "");
       if (preview && base) {
         const title = server?.title || titleFromHtml(html) || server?.name || "";

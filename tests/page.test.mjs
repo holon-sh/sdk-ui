@@ -101,6 +101,7 @@ test("vite build writes index.md twin and validated Open Graph preview tags + og
   assert.ok(html.includes('property="og:image:height" content="630"'));
   assert.ok(html.includes('name="twitter:player" content="https://checkout.example.com/og-player.html"'));
   assert.ok(read("dist/web/og-player.html").includes("<video"));
+  assert.doesNotMatch(read("dist/mcp/index.html"), /<meta (property="og:|name="twitter:)/);
   assert.equal(read("dist/web/index.md"), "# Checkout\n\nFast checkout app\n\nhttps://checkout.example.com/\n");
 
   // An authored index.md wins over the generated one.
