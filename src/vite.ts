@@ -114,8 +114,8 @@ export function holon(): Plugin[] {
         }).replaceAll("<", "\\u003c");
         tags.push({ tag: "script", attrs: { type: "application/ld+json" }, children, injectTo: "head" });
       }
-      // Vite's types leave out the environment, which only a build has.
-      const isMcp = (this as { environment?: { name: string } }).environment?.name === "mcp";
+      // Vite's types leave out the environment, which only a build has. Vite 6 passes no this.
+      const isMcp = (this as { environment?: { name: string } } | undefined)?.environment?.name === "mcp";
       const preview = isMcp ? undefined : readPreview(root);
       const base = server?.websiteUrl?.replace(/\/+$/, "");
       if (preview && base) {
