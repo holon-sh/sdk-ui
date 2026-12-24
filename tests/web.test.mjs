@@ -109,20 +109,26 @@ test("a web page offers its own tools and the app's model-visible tools to WebMC
 
 test("an agent is not shown file arguments, which it cannot write", async t => {
   const file = { type: "object", "x-mcp-file": {}, properties: { id: { type: "string" } }, required: ["id"] };
+  const text = { type: "string" };
+  const [linked, next] = [{ $ref: "#/$defs/file" }, { $ref: "#/$defs/page" }];
+  const $defs = { file, page: { properties: { cover: linked, next } } };
   const schemas = {
+    // Tools that cannot be called without a file, or do nothing without one.
     upload: { type: "object", properties: { file } },
-    linked: { type: "object", properties: { file: { $ref: "#/$defs/file" } }, $defs: { file } },
-    source: { type: "object", properties: { source: { anyOf: [
-      { oneOf: [{ type: "string" }, file] },
-      { anyOf: [file, { type: "array", items: file }] },
-    ] } } },
+    attach: { type: "object", properties: { title: text, file: linked }, required: ["file"], $defs },
+    publish: { type: "object", properties: { title: text, file }, dependentRequired: { title: ["file"] } },
+    copy: { type: "object", properties: { from: { anyOf: [file, text] }, to: { $ref: "#/properties/from/anyOf/1" } }, required: ["to"] },
+    // And what is left of the others.
+    note: { type: "object", properties: { title: text, file: linked, page: next, anyOf: { type: "array", items: file } }, required: ["title", "page"], $defs },
+    source: { type: "object", properties: { source: { anyOf: [{ oneOf: [text, file] }, { anyOf: [file, { type: "array", items: file }] }] } } },
   };
   const connect = await page(t, Object.fromEntries(Object.entries(schemas).map(([name, schema]) => [name, [{ description: name, inputSchema: fromJsonSchema(schema) }, empty]])));
   const { registered, until } = modelContext(t);
   await connect();
-  await until("get_order", "source");
-  assert.deepEqual([...registered.keys()].sort(), ["get_order", "source"]);
-  assert.deepEqual(registered.get("source").tool.inputSchema.properties, { source: { anyOf: [{ oneOf: [{ type: "string" }] }] } });
+  await until("get_order", "note", "source");
+  assert.deepEqual([...registered.keys()].sort(), ["get_order", "note", "source"]);
+  assert.deepEqual(registered.get("note").tool.inputSchema, { type: "object", properties: { title: text, page: next }, required: ["title", "page"], $defs: { page: { properties: { next } } } });
+  assert.deepEqual(registered.get("source").tool.inputSchema.properties, { source: { anyOf: [{ oneOf: [text] }] } });
 });
 
 test("an agent's call to an app tool returns its output, fails as the tool did, and stops when cancelled", async t => {
