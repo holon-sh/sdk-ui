@@ -2,7 +2,7 @@ import type { Connect, ToolClient } from "holon-ui/runtime";
 import { z } from "zod";
 
 type FileInput = { id: string; mimeType: string; size: number };
-declare const connect: Connect<ToolClient<{ get_order: { orderId: string }; upload: { file: FileInput } }, { get_order: { total: number } }, {}, {}, {}>>;
+declare const connect: Connect<ToolClient<{ get_order: { orderId: string }; list_orders: { status?: string }; upload: { file: FileInput } }, { get_order: { total: number } }, {}, {}, {}>>;
 
 const app = await connect({
   tools: {
@@ -14,9 +14,12 @@ const app = await connect({
   },
 });
 (await app.tools.get_order({ orderId: "own" })).total.toFixed();
+// A tool with no required input is called without one.
+void app.tools.list_orders();
 if (app.view) {
   // @ts-expect-error Host views cannot upload Blobs.
   void app.tools.upload({ file: new Blob(["x"]) });
+  void app.callTool({ name: "list_orders", arguments: {} });
   // @ts-expect-error Host views do not support elicit.
   void app.tools.get_order({ orderId: "own" }, { elicit: async () => ({ action: "decline" }) });
 } else {
@@ -28,6 +31,7 @@ const opened = await app.opened;
 // @ts-expect-error Until narrowed by its tool, the output is not known.
 opened?.output.total;
 if (opened?.tool === "get_order") opened.output.total.toFixed();
+if (opened?.tool === "list_orders") opened.input.status?.trim();
 // @ts-expect-error The view is undefined on a web page.
 app.view.close();
 // @ts-expect-error A page tool cannot take the name of one of the app's tools.

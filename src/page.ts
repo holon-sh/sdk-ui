@@ -27,13 +27,9 @@ export interface ConnectOptions<S extends Record<string, unknown> = {}, O extend
 type Client = ToolClient<any, any, any, any, any>;
 /** Call options supported when relaying through an MCP Apps host. */
 export type HostCallOptions = Pick<CallOptions, "signal" | "timeout">;
-type WithoutBlobs<T> = Exclude<T, Blob> extends infer U
-  ? U extends (infer E)[] ? WithoutBlobs<E>[]
-  : U extends object ? { [K in keyof U]: WithoutBlobs<U[K]> }
-  : U
-  : never;
-type HostTool<T> = T extends ((input: infer I, options?: any) => Promise<infer O>) & { readonly prepare: infer P }
-  ? ((input: WithoutBlobs<I>, options?: HostCallOptions) => Promise<O>) & { readonly prepare: P }
+// prepare takes the tool's input without Blobs, and optional when the tool needs none.
+type HostTool<T> = T extends ((...args: any[]) => Promise<infer O>) & { readonly prepare: (...input: infer I) => any }
+  ? ((...args: [...I, options?: HostCallOptions]) => Promise<O>) & Pick<T, "prepare">
   : T;
 /** Subset of a client C available through an MCP Apps host: JSON-only tool calls with signal/timeout and resource reads. */
 export type HostClient<C extends Client> = {
@@ -41,7 +37,7 @@ export type HostClient<C extends Client> = {
   readonly callTool: <K extends keyof C["tools"] & string>(
     request: CallMetadata & {
       name: K;
-      arguments: C["tools"][K] extends (input: infer I, ...rest: never[]) => any ? WithoutBlobs<I> : Record<string, unknown>;
+      arguments: NonNullable<Parameters<C["tools"][K]["prepare"]>[0]>;
     },
     options?: HostCallOptions,
   ) => Promise<ToolResult<C["tools"][K] extends (...args: any[]) => Promise<infer O> ? (O extends CompleteResult<unknown> ? unknown : O) : unknown>>;
@@ -49,7 +45,7 @@ export type HostClient<C extends Client> = {
 };
 /** The tool call that opened a view: typed by its tool, or untyped when the host does not say which tool it was. */
 export type Opened<C extends Client> =
-  | { [K in keyof C["tools"] & string]: C["tools"][K] extends (input: infer I, ...rest: never[]) => Promise<infer O> ? { tool: K; input: I; output: O } : never }[keyof C["tools"] & string]
+  | { [K in keyof C["tools"] & string]: C["tools"][K] extends (input: infer I, ...rest: never[]) => Promise<infer O> ? { tool: K; input: NonNullable<I>; output: O } : never }[keyof C["tools"] & string]
   | { tool: undefined; input: Record<string, unknown>; output: unknown };
 /** The page's own app C, as a view in an MCP Apps host or as a web page, told apart by view. Only a web page can list the app's tools, upload Blobs, watch a resource or subscribe to events. close() also unregisters the page's tools and closes the view. */
 export type Page<C extends Client> =

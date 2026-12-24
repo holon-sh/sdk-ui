@@ -37,7 +37,7 @@
   "dependencies": {
     "@mixmark-io/domino": "^2.3.0",
     "@modelcontextprotocol/client": "^2.6.0",
-    "holon-sh": "^0.0.1-dev.63",
+    "holon-sh": "^0.0.1-dev.96",
     "turndown": "^7.2.5"
   },
   "peerDependencies": {
@@ -49,7 +49,7 @@
     "@modelcontextprotocol/server": "^2.6.0",
     "@types/node": "^22.0.0",
     "@types/turndown": "^5.0.6",
-    "typescript": "~7.0.2",
+    "typescript": "~7.1.2",
     "vite": "8.4.2",
     "zod": "4.6.7"
   }
