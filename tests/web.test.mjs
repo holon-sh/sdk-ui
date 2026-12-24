@@ -121,18 +121,22 @@ test("an agent is not shown file arguments, which it cannot write", async t => {
     required_tuple: { type: "object", properties: { pair: { type: "array", prefixItems: [{ type: "string" }, file], minItems: 2 } }, required: ["pair"] },
     short_tuple: { type: "object", properties: { pair: { type: "array", prefixItems: [{ type: "string" }, file] } }, required: ["pair"] },
     capped_tuple: { type: "object", properties: { pair: { type: "array", prefixItems: [{ type: "string" }, file], maxItems: 0 } }, required: ["pair"] },
+    rest_tuple: { type: "object", properties: { pair: { type: "array", prefixItems: [{ type: "string" }], items: file } }, required: ["pair"] },
+    required_rest: { type: "object", properties: { pair: { type: "array", prefixItems: [{ type: "string" }], items: file, minItems: 2 } }, required: ["pair"] },
+    required_contains: { type: "object", properties: { pair: { type: "array", prefixItems: [{ type: "string" }, file], contains: {}, minContains: 2 } }, required: ["pair"] },
     optional_tuple: { type: "object", properties: { title: { type: "string" }, pair: { type: "array", prefixItems: [{ type: "string" }, file], minItems: 2 } }, required: ["title"] },
   };
   const connect = await page(t, Object.fromEntries(Object.entries(schemas).map(([name, schema]) => [name, [{ description: name, inputSchema: fromJsonSchema(schema) }, empty]])));
   const { registered, until } = modelContext(t);
   await connect();
-  await until("get_order", "optional_file", "optional_tuple", "short_tuple", "capped_tuple", "unused_def", "source");
-  assert.deepEqual([...registered.keys()].sort(), ["capped_tuple", "get_order", "optional_file", "optional_tuple", "short_tuple", "source", "unused_def"]);
+  await until("get_order", "optional_file", "optional_tuple", "short_tuple", "capped_tuple", "rest_tuple", "unused_def", "source");
+  assert.deepEqual([...registered.keys()].sort(), ["capped_tuple", "get_order", "optional_file", "optional_tuple", "rest_tuple", "short_tuple", "source", "unused_def"]);
   assert.deepEqual(registered.get("source").tool.inputSchema.properties, { source: { anyOf: [{ oneOf: [{ type: "string" }] }] } });
   assert.deepEqual(registered.get("optional_file").tool.inputSchema.properties, { title: { type: "string" } });
   assert.deepEqual(registered.get("optional_tuple").tool.inputSchema.properties, { title: { type: "string" } });
   assert.deepEqual(registered.get("short_tuple").tool.inputSchema.properties, { pair: { type: "array", prefixItems: [{ type: "string" }], maxItems: 1 } });
   assert.deepEqual(registered.get("capped_tuple").tool.inputSchema.properties, { pair: { type: "array", prefixItems: [{ type: "string" }], maxItems: 0 } });
+  assert.deepEqual(registered.get("rest_tuple").tool.inputSchema.properties, { pair: { type: "array", prefixItems: [{ type: "string" }], maxItems: 1 } });
   assert.equal("$defs" in registered.get("unused_def").tool.inputSchema, false);
 });
 

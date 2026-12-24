@@ -174,20 +174,24 @@ function withoutFiles(root: object): object | undefined {
         continue;
       }
 
+      // A tuple may end before its first file, which items can hold too: it describes the positions after prefixItems.
       if (key === "prefixItems" && Array.isArray(value)) {
-        const kept: unknown[] = [];
-        for (const item of value) {
-          const stripped = visit(item, seen);
-          if (stripped === FILE || stripped === NULL_ONLY) {
-            const minItems = typeof node.minItems === "number" ? node.minItems : 0;
-            const minContains = node.contains !== undefined ? (typeof node.minContains === "number" ? node.minContains : 1) : 0;
-            if (minItems > kept.length || (kept.length === 0 && minContains > 0)) return FILE;
-            maxItemsCap = maxItemsCap === undefined ? kept.length : Math.min(maxItemsCap, kept.length);
-            break;
-          }
-          kept.push(stripped);
+        const slots = [...value, node.items].map(item => visit(item, seen));
+        const end = slots.findIndex(item => item === FILE || item === NULL_ONLY);
+        if (end >= 0) {
+          const minItems = typeof node.minItems === "number" ? node.minItems : 0;
+          const minContains = node.contains !== undefined ? (typeof node.minContains === "number" ? node.minContains : 1) : 0;
+          if (Math.max(minItems, minContains) > end) return FILE;
+          maxItemsCap = end;
         }
+        const kept = slots.slice(0, end < 0 ? value.length : end);
         if (kept.length > 0) out[key] = kept;
+        continue;
+      }
+
+      if (key === "items" && Array.isArray(node.prefixItems)) {
+        const stripped = visit(value, seen);
+        if (stripped !== FILE && stripped !== NULL_ONLY) out[key] = stripped;
         continue;
       }
 
