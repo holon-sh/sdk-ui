@@ -24,11 +24,11 @@ export interface ConnectOptions<S extends Record<string, unknown> = {}, O extend
   /** The app's binding on a web page, in place of the generated one; its endpoint resolves against the page's origin. Ignored in an MCP Apps host. */
   web?: EndpointBinding;
 }
-type Client = ToolClient<any, any, any, any, any>;
+type Client = ToolClient<any, any, any, any, any, any>;
 /** The call options an MCP Apps host relays. */
 export type HostCallOptions = Pick<CallOptions, "signal" | "timeout">;
 /** What the client C can do through an MCP Apps host: call its tools with JSON arguments, and read its resources. */
-export type HostClient<C extends Client> = C extends ToolClient<infer I, infer O, infer R, any, any> ? {
+export type HostClient<C extends Client> = C extends ToolClient<infer I, infer O, infer R, any, any, any> ? {
   readonly tools: { readonly [K in keyof C["tools"]]: ((...input: [...Parameters<C["tools"][K]["prepare"]>, options?: HostCallOptions]) => ReturnType<C["tools"][K]>) & Pick<C["tools"][K], "prepare"> };
   readonly callTool: <K extends keyof I & string>(request: CallMetadata & { name: K; arguments: I[K] }, options?: HostCallOptions) => Promise<ToolResult<K extends keyof O ? O[K] : unknown>>;
   readonly resources: { readonly [U in keyof R]: { readonly read: (options?: HostCallOptions) => Promise<R[U]> } };

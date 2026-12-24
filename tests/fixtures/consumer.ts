@@ -2,7 +2,7 @@ import type { Connect, ToolClient } from "holon-ui/runtime";
 import { z } from "zod";
 
 type FileInput = { id: string; mimeType: string; size: number };
-declare const connect: Connect<ToolClient<{ get_order: { orderId: string }; list_orders: { status?: string }; upload: { file: FileInput; crop: [number, number] } }, { get_order: { total: number } }, {}, {}, {}>>;
+declare const connect: Connect<ToolClient<{ get_order: { orderId: string }; list_orders: { status?: string }; count_orders: {}; upload: { file: FileInput; crop: [number, number] } }, { get_order: { total: number } }, {}, {}, {}, { count_orders: "text" }>>;
 
 const app = await connect({
   tools: {
@@ -32,6 +32,7 @@ const opened = await app.opened;
 opened?.output.total;
 if (opened?.tool === "get_order") opened.output.total.toFixed();
 if (opened?.tool === "list_orders") opened.input.status?.trim();
+if (opened?.tool === "count_orders") opened.output.trim();
 // @ts-expect-error The view is undefined on a web page.
 app.view.close();
 // @ts-expect-error A page tool cannot take the name of one of the app's tools.
