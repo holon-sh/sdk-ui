@@ -1,6 +1,6 @@
 import type { App, AppOptions } from "@modelcontextprotocol/ext-apps";
 import type { StandardSchemaV1, StandardSchemaWithJSON, ToolAnnotations } from "@modelcontextprotocol/client";
-import type { EndpointBinding, Identity, Contract, RuntimeClient, SessionClient, ToolClient } from "holon-sh/runtime";
+import type { CallMetadata, CallOptions, EndpointBinding, Identity, Contract, RuntimeClient, ToolClient, ToolResult } from "holon-sh/runtime";
 
 /** A tool the page declares. It runs in the browser and acts on what the person is looking at. S and O are its input and output schemas' types. */
 export interface PageTool<S = undefined, O = undefined> {
@@ -25,13 +25,21 @@ export interface ConnectOptions<S extends Record<string, unknown> = {}, O extend
   web?: EndpointBinding;
 }
 type Client = ToolClient<any, any, any, any, any>;
+/** The call options an MCP Apps host relays. */
+export type HostCallOptions = Pick<CallOptions, "signal" | "timeout">;
+/** What the client C can do through an MCP Apps host: call its tools with JSON arguments, and read its resources. */
+export type HostClient<C extends Client> = C extends ToolClient<infer I, infer O, infer R, any, any> ? {
+  readonly tools: { readonly [K in keyof C["tools"]]: ((...input: [...Parameters<C["tools"][K]["prepare"]>, options?: HostCallOptions]) => ReturnType<C["tools"][K]>) & Pick<C["tools"][K], "prepare"> };
+  readonly callTool: <K extends keyof I & string>(request: CallMetadata & { name: K; arguments: I[K] }, options?: HostCallOptions) => Promise<ToolResult<K extends keyof O ? O[K] : unknown>>;
+  readonly resources: { readonly [U in keyof R]: { readonly read: (options?: HostCallOptions) => Promise<R[U]> } };
+} : never;
 /** The tool call that opened a view: typed by its tool, or untyped when the host does not say which tool it was. */
 export type Opened<C extends Client> =
-  | { [K in keyof C["tools"] & string]: C["tools"][K] extends (input: infer I, ...rest: never[]) => Promise<infer O> ? { tool: K; input: I; output: O } : never }[keyof C["tools"] & string]
+  | { [K in keyof C["tools"] & string]: C["tools"][K] extends (input: infer I, ...rest: never[]) => Promise<infer O> ? { tool: K; input: NonNullable<I>; output: O } : never }[keyof C["tools"] & string]
   | { tool: undefined; input: Record<string, unknown>; output: unknown };
-/** The page's own app C, as a view in an MCP Apps host or as a web page, told apart by view. Only a web page can list the app's tools, watch a resource or subscribe to events. close() also unregisters the page's tools and closes the view. */
+/** The page's own app C, as a view in an MCP Apps host or as a web page, told apart by view. Only a web page can list the app's tools, upload Blobs, watch a resource or subscribe to events. close() also unregisters the page's tools and closes the view. */
 export type Page<C extends Client> =
-  | (SessionClient<C> & {
+  | (HostClient<C> & {
     close(): Promise<void>;
     /** The connected ext-apps App, for host-only features. */
     readonly view: App;

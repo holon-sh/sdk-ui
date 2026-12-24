@@ -7,7 +7,7 @@ import { validate, type AnyPageTool, type Runtime } from "./page.js";
 
 export { bindApps, ToolCallError };
 export type { AuthProvider, CallMetadata, CallOptions, Contract, CreateOptions, EndpointBinding, Identity, RuntimeClient, ToolClient, ToolResult } from "holon-sh/runtime";
-export type { Connect, ConnectOptions, Opened, Page, PageTool } from "./page.js";
+export type { Connect, ConnectOptions, HostCallOptions, HostClient, Opened, Page, PageTool } from "./page.js";
 
 /** Bind the page to its own app on the surface its build chose, and offer every tool to whichever agent is present. Most pages call the generated connect from #holon-ui. */
 export const connect: Runtime = async ({ identity, own, contract, endpoint }, { tools = {}, web = { endpoint } } = {}) => {
@@ -76,47 +76,35 @@ function hints(annotations?: ToolAnnotations): ModelContextTool["annotations"] {
   return { readOnlyHint, consequentialHint: !readOnlyHint && annotations?.destructiveHint !== false, untrustedContentHint: annotations?.openWorldHint !== false };
 }
 
-// An agent writes arguments as tokens, so it is not shown a file argument (x-mcp-file): an anyOf or oneOf branch, an
-// optional property or the end of a tuple that needs one is left out, and a tool that still needs one is not exposed.
+// An agent writes arguments as tokens, so it is not shown a file argument (x-mcp-file): an anyOf or oneOf branch or an
+// optional property that may hold one is left out, and a tool that still needs one is not exposed.
 // https://github.com/modelcontextprotocol/experimental-ext-file-uploads/blob/main/specification/draft/file-uploads.md#file-arguments
-function withoutFiles(root: object): object | undefined {
-  const files = new Set<string>();
-  const strip = (node: any, pointer: string, keyword?: string, required: string[] = []): any => {
-    if (typeof node !== "object" || node === null) return node;
-    const named = keyword === "properties" || keyword === "$defs" || keyword === "definitions";
-    const members = Object.entries<any>(node).map(([key, value]): [string, any] => {
-      const at = `${pointer}/${key.replaceAll("~", "~0").replaceAll("/", "~1")}`;
-      const kept = strip(value, at, named ? undefined : key, node.required);
-      const onlyNull = kept?.anyOf?.length < value?.anyOf?.length && kept.anyOf.every((branch: any) => branch.type === "null");
-      return [key, onlyNull && keyword === "properties" && !required.includes(key) ? void files.add(at) : kept];
-    });
-    const lost = members.filter(([, value]) => value === undefined).map(([key]) => key);
-    const kept = members.filter(([, value]) => value !== undefined);
-    const out: any = Array.isArray(node) ? kept.map(([, value]) => value) : Object.fromEntries(kept);
-    switch (keyword) {
-      case "$defs":
-      case "definitions":
-        return out;
-      case "prefixItems":
-        return lost.length ? out.slice(0, Number(lost[0])) : out;
-      case "anyOf":
-      case "oneOf":
-      case "properties":
-        if (!lost.length || (kept.length && !lost.some(key => required.includes(key)))) return out;
-        break;
-      default: {
-        if (lost.some(key => key !== "items" || !node.prefixItems) || "x-mcp-file" in node || files.has(decodeURIComponent(String(node.$ref).replace(/%(?![\da-f]{2})/gi, "%25")))) break;
-        const end = out.prefixItems?.length;
-        if (!lost.length && end === node.prefixItems?.length) return out;
-        if (end >= (node.minItems || 1)) return { ...out, maxItems: Math.min(node.maxItems ?? end, end) };
-      }
-    }
-    files.add(pointer);
+function withoutFiles(root: any): object | undefined {
+  if (!JSON.stringify(root).includes('"x-mcp-file":')) return root;
+  const { $defs, ...schema } = root;
+  const plain = { ...$defs };
+  const mayHoldFile = (node: unknown) => {
+    const text = JSON.stringify(node);
+    return text.includes('"x-mcp-file":') || Array.from(text.matchAll(/"\$(?:dynamicR|r)ef":"(#\/\$defs\/)?([^"]*)"/g)).some(([, local, name]) => !local || !Object.hasOwn(plain, name!));
   };
-  let schema, known;
+  const strip = (node: any): any => {
+    if (!mayHoldFile(node)) return node;
+    const { properties = {}, ...rest } = node;
+    for (const union of ["anyOf", "oneOf"].filter(union => rest[union])) {
+      rest[union] = rest[union].map(strip).filter((branch: unknown) => branch !== undefined);
+      if (!rest[union].length) return undefined;
+    }
+    if (mayHoldFile(rest)) return undefined;
+    const members = Object.entries(properties).map(([name, value]) => ({ name, value: strip(value) }));
+    const kept = members.filter(({ value }) => value !== undefined);
+    if (members.length && !kept.length || members.some(member => !kept.includes(member) && JSON.stringify(rest).includes(JSON.stringify(member.name)))) return undefined;
+    return { ...rest, ...(members.length && { properties: Object.fromEntries(kept.map(({ name, value }) => [name, value])) }) };
+  };
+  let count;
   do {
-    known = files.size;
-    schema = strip(root, "#");
-  } while (files.size > known);
-  return schema;
+    count = Object.keys(plain).length;
+    for (const name in plain) if (mayHoldFile(plain[name])) delete plain[name];
+  } while (Object.keys(plain).length < count);
+  const kept = strip(schema);
+  return kept && { ...kept, ...($defs && { $defs: plain }) };
 }

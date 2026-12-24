@@ -1,7 +1,8 @@
 import type { Connect, ToolClient } from "holon-ui/runtime";
 import { z } from "zod";
 
-declare const connect: Connect<ToolClient<{ get_order: { orderId: string } }, { get_order: { total: number } }, {}, {}, {}>>;
+type FileInput = { id: string; mimeType: string; size: number };
+declare const connect: Connect<ToolClient<{ get_order: { orderId: string }; list_orders: { status?: string }; upload: { file: FileInput; crop: [number, number] } }, { get_order: { total: number } }, {}, {}, {}>>;
 
 const app = await connect({
   tools: {
@@ -13,10 +14,24 @@ const app = await connect({
   },
 });
 (await app.tools.get_order({ orderId: "own" })).total.toFixed();
+// A tool with no required input is called without one.
+void app.tools.list_orders();
+if (app.view) {
+  // @ts-expect-error A host cannot upload a Blob.
+  void app.tools.upload({ file: new Blob(["x"]), crop: [0, 1] });
+  // @ts-expect-error The tool takes two numbers.
+  void app.tools.upload({ file: { id: "f", mimeType: "image/png", size: 1 }, crop: [0, 1, 2] });
+  // @ts-expect-error A host does not relay the tool's questions.
+  void app.tools.get_order({ orderId: "own" }, { elicit: async () => ({ action: "decline" }) });
+  void app.callTool({ name: "list_orders", arguments: {} }, { timeout: 1000 });
+} else {
+  void app.tools.upload({ file: new Blob(["x"]), crop: [0, 1] });
+}
 const opened = await app.opened;
 // @ts-expect-error Until narrowed by its tool, the output is not known.
 opened?.output.total;
 if (opened?.tool === "get_order") opened.output.total.toFixed();
+if (opened?.tool === "list_orders") opened.input.status?.trim();
 // @ts-expect-error The view is undefined on a web page.
 app.view.close();
 // @ts-expect-error A page tool cannot take the name of one of the app's tools.
