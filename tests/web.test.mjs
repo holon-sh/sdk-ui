@@ -109,20 +109,41 @@ test("a web page offers its own tools and the app's model-visible tools to WebMC
 
 test("an agent is not shown file arguments, which it cannot write", async t => {
   const file = { type: "object", "x-mcp-file": {}, properties: { id: { type: "string" } }, required: ["id"] };
+  const text = { type: "string" };
+  const none = { type: "null" };
+  const parts = { type: "array", prefixItems: [text, file, text], maxItems: 3 };
+  // Twelve types that hold each other, too many to follow every path between them. An image needs a file.
+  const kinds = [...Array(12).keys()].map(kind => `block${kind}`);
+  const anyBlock = { anyOf: [...kinds, "media~1an%20image"].map(kind => ({ $ref: `#/$defs/${kind}` })) };
+  const blocks = Object.fromEntries(kinds.map(kind => [kind, { type: "object", properties: { children: { type: "array", items: anyBlock } } }]));
+  const image = { type: "object", properties: { source: { $ref: "#/$defs/source" } }, required: ["source"] };
   const schemas = {
+    // Tools that cannot be called without a file, or do nothing without one.
     upload: { type: "object", properties: { file } },
-    linked: { type: "object", properties: { file: { $ref: "#/$defs/file" } }, $defs: { file } },
-    source: { type: "object", properties: { source: { anyOf: [
-      { oneOf: [{ type: "string" }, file] },
-      { anyOf: [file, { type: "array", items: file }] },
-    ] } } },
+    attach: { type: "object", properties: { title: text, file: { $ref: "#/$defs/file" } }, required: ["file"], $defs: { file } },
+    crop: { type: "object", properties: { parts: { ...parts, minItems: 2 } }, required: ["parts"] },
+    // And what is left of the others.
+    note: { type: "object", properties: { title: text, file: { $ref: "#/$defs/file" }, anyOf: { type: "array", items: file }, nullable: { anyOf: [file, none] }, again: { $ref: "#/properties/nullable" } }, required: ["title"], $defs: { file } },
+    clear: { type: "object", properties: { file: { anyOf: [file, none] } }, required: ["file"] },
+    source: { type: "object", properties: { source: { anyOf: [{ oneOf: [text, file] }, { anyOf: [file, { type: "array", items: file }] }] } } },
+    tuple: { type: "object", properties: { parts, rest: { type: "array", prefixItems: [text], items: file } }, required: ["parts", "rest"] },
+    page: { type: "object", properties: { root: anyBlock }, $defs: { ...blocks, "media/an image": image, source: file } },
+  };
+  const left = {
+    note: { title: text },
+    clear: { file: { anyOf: [none] } },
+    source: { source: { anyOf: [{ oneOf: [text] }] } },
+    tuple: { parts: { type: "array", prefixItems: [text], maxItems: 1 }, rest: { type: "array", prefixItems: [text], maxItems: 1 } },
+    page: { root: { anyOf: anyBlock.anyOf.slice(0, -1) } },
   };
   const connect = await page(t, Object.fromEntries(Object.entries(schemas).map(([name, schema]) => [name, [{ description: name, inputSchema: fromJsonSchema(schema) }, empty]])));
   const { registered, until } = modelContext(t);
   await connect();
-  await until("get_order", "source");
-  assert.deepEqual([...registered.keys()].sort(), ["get_order", "source"]);
-  assert.deepEqual(registered.get("source").tool.inputSchema.properties, { source: { anyOf: [{ oneOf: [{ type: "string" }] }] } });
+  await until("get_order", ...Object.keys(left));
+  registered.delete("get_order");
+  assert.deepEqual(Object.fromEntries([...registered].map(([name, { tool }]) => [name, tool.inputSchema.properties])), left);
+  assert.deepEqual(registered.get("note").tool.inputSchema.$defs, {});
+  assert.deepEqual(Object.keys(registered.get("page").tool.inputSchema.$defs), kinds);
 });
 
 test("an agent's call to an app tool returns its output, fails as the tool did, and stops when cancelled", async t => {

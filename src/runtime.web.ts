@@ -34,7 +34,7 @@ export const connect: Runtime = async ({ identity, own, contract, endpoint }, { 
           const visibility = typeof ui === "object" && ui !== null && "visibility" in ui ? ui.visibility : undefined;
           if (visibility != null && (!Array.isArray(visibility) || !visibility.includes("model"))) continue;
           const inputSchema = withoutFiles(tool.inputSchema);
-          if (inputSchema !== FILE) offers.push(offer(serverTool(own, client, tool, inputSchema)));
+          if (inputSchema) offers.push(offer(serverTool(own, client, tool, inputSchema)));
         }
       },
       error => signal.aborted || console.warn(`Could not list the tools of ${own} for WebMCP:`, error),
@@ -108,24 +108,47 @@ function hints(annotations?: ToolAnnotations): ModelContextTool["annotations"] {
   return { readOnlyHint, consequentialHint: !readOnlyHint && annotations?.destructiveHint !== false, untrustedContentHint: annotations?.openWorldHint !== false };
 }
 
-const FILE = Symbol("schema requires a file");
-
-// An agent writes arguments as tokens, so it is not shown a file argument (x-mcp-file): an anyOf or oneOf branch that
-// holds one is left out, and a tool that still has one is not exposed.
+// An agent writes arguments as tokens, so it is not shown a file argument (x-mcp-file): an anyOf or oneOf branch, an
+// optional property or the end of a tuple that needs one is left out, and a tool that still needs one is not exposed.
 // https://github.com/modelcontextprotocol/experimental-ext-file-uploads/blob/main/specification/draft/file-uploads.md#file-arguments
-function withoutFiles(node: object): Record<string, unknown> | typeof FILE {
-  if (Object.hasOwn(node, "x-mcp-file")) return FILE;
-  const entries = Object.entries(node).map(([key, value]): [string, unknown] => [key, stripFiles(value, key)]);
-  return entries.some(([, value]) => value === FILE) ? FILE : Object.fromEntries(entries);
-}
-
-function stripFiles(node: unknown, key?: string): unknown {
-  if (Array.isArray(node)) {
-    const items = node.map(item => stripFiles(item));
-    if (!items.includes(FILE)) return items;
-    if (key !== "anyOf" && key !== "oneOf") return FILE;
-    const kept = items.filter(item => item !== FILE);
-    return kept.length ? kept : FILE;
-  }
-  return typeof node === "object" && node !== null ? withoutFiles(node) : node;
+function withoutFiles(root: object): object | undefined {
+  const files = new Set<string>();
+  const strip = (node: any, pointer: string, keyword?: string, required: string[] = []): any => {
+    if (typeof node !== "object" || node === null) return node;
+    const named = keyword === "properties" || keyword === "$defs" || keyword === "definitions";
+    const members = Object.entries<any>(node).map(([key, value]): [string, any] => {
+      const at = `${pointer}/${key.replaceAll("~", "~0").replaceAll("/", "~1")}`;
+      const kept = strip(value, at, named ? undefined : key, node.required);
+      const onlyNull = kept?.anyOf?.length < value?.anyOf?.length && kept.anyOf.every((branch: any) => branch.type === "null");
+      return [key, onlyNull && keyword === "properties" && !required.includes(key) ? void files.add(at) : kept];
+    });
+    const lost = members.filter(([, value]) => value === undefined).map(([key]) => key);
+    const kept = members.filter(([, value]) => value !== undefined);
+    const out: any = Array.isArray(node) ? kept.map(([, value]) => value) : Object.fromEntries(kept);
+    switch (keyword) {
+      case "$defs":
+      case "definitions":
+        return out;
+      case "prefixItems":
+        return lost.length ? out.slice(0, Number(lost[0])) : out;
+      case "anyOf":
+      case "oneOf":
+      case "properties":
+        if (!lost.length || (kept.length && !lost.some(key => required.includes(key)))) return out;
+        break;
+      default: {
+        if (lost.some(key => key !== "items" || !node.prefixItems) || "x-mcp-file" in node || files.has(decodeURIComponent(String(node.$ref).replace(/%(?![\da-f]{2})/gi, "%25")))) break;
+        const end = out.prefixItems?.length;
+        if (!lost.length && end === node.prefixItems?.length) return out;
+        if (end >= (node.minItems || 1)) return { ...out, maxItems: Math.min(node.maxItems ?? end, end) };
+      }
+    }
+    files.add(pointer);
+  };
+  let schema, known;
+  do {
+    known = files.size;
+    schema = strip(root, "#");
+  } while (files.size > known);
+  return schema;
 }
