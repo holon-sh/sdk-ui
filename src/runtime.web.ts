@@ -82,19 +82,19 @@ function hints(annotations?: ToolAnnotations): ModelContextTool["annotations"] {
 function withoutFiles(root: any): object | undefined {
   if (!JSON.stringify(root).includes('"x-mcp-file":')) return root;
   const { $defs, ...schema } = root;
-  const plain = { ...$defs };
-  const mayHoldFile = (node: unknown) => {
+  const defs = { ...$defs };
+  const needsFile = (node: unknown) => {
     const text = JSON.stringify(node);
-    return text.includes('"x-mcp-file":') || Array.from(text.matchAll(/"\$(?:dynamicR|r)ef":"(#\/\$defs\/)?([^"]*)"/g)).some(([, local, name]) => !local || !Object.hasOwn(plain, name!));
+    return text.includes('"x-mcp-file":') || Array.from(text.matchAll(/"\$(?:dynamicR|r)ef":"(#\/\$defs\/)?([^"]*)"/g)).some(([, local, name]) => !local || !Object.hasOwn(defs, name!));
   };
   const strip = (node: any): any => {
-    if (!mayHoldFile(node)) return node;
+    if (!needsFile(node)) return node;
     const { properties = {}, ...rest } = node;
     for (const union of ["anyOf", "oneOf"].filter(union => rest[union])) {
       rest[union] = rest[union].map(strip).filter((branch: unknown) => branch !== undefined);
       if (!rest[union].length) return undefined;
     }
-    if (mayHoldFile(rest)) return undefined;
+    if (needsFile(rest)) return undefined;
     const members = Object.entries(properties).map(([name, value]) => ({ name, value: strip(value) }));
     const kept = members.filter(({ value }) => value !== undefined);
     if (members.length && !kept.length || members.some(member => !kept.includes(member) && JSON.stringify(rest).includes(JSON.stringify(member.name)))) return undefined;
@@ -102,9 +102,9 @@ function withoutFiles(root: any): object | undefined {
   };
   let count;
   do {
-    count = Object.keys(plain).length;
-    for (const name in plain) if (mayHoldFile(plain[name])) delete plain[name];
-  } while (Object.keys(plain).length < count);
+    count = Object.keys(defs).length;
+    for (const name in defs) if ((defs[name] = strip(defs[name])) === undefined) delete defs[name];
+  } while (Object.keys(defs).length < count);
   const kept = strip(schema);
-  return kept && { ...kept, ...($defs && { $defs: plain }) };
+  return kept && { ...kept, ...($defs && { $defs: defs }) };
 }
