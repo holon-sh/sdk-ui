@@ -1,7 +1,7 @@
 // holon-ui/runtime for a web page, a document of its own: package.json resolves to it unless the build sets mcp-app.
 // The page calls its app over HTTP, and the browser's agent, if any, learns every tool through WebMCP, because nothing
 // else tells it about them. https://webmachinelearning.github.io/webmcp/#dom-document-modelcontext
-import { fromJsonSchema, getDisplayName, type Tool, type ToolAnnotations } from "@modelcontextprotocol/client";
+import { getDisplayName, type Tool, type ToolAnnotations } from "@modelcontextprotocol/client";
 import { bindApps, ToolCallError, type RuntimeClient } from "holon-sh/runtime";
 import { validate, type AnyPageTool, type Runtime } from "./page.js";
 
@@ -10,7 +10,7 @@ export type { AuthProvider, CallMetadata, CallOptions, Contract, CreateOptions, 
 export type { Connect, ConnectOptions, Opened, Page, PageTool } from "./page.js";
 
 /** Bind the page to its own app on the surface its build chose, and offer every tool to whichever agent is present. Most pages call the generated connect from #holon-ui. */
-export const connect: Runtime = async ({ identity, own, contract, endpoint }, { tools = {}, batch = false, web = { endpoint } } = {}) => {
+export const connect: Runtime = async ({ identity, own, contract, endpoint }, { tools = {}, web = { endpoint } } = {}) => {
   const client = bindApps(identity, { [own]: contract }, { [own]: { ...web, endpoint: new URL(web.endpoint, location.origin) } })[own];
   const lifetime = new AbortController();
   const context = globalThis.document?.modelContext;
@@ -18,11 +18,9 @@ export const connect: Runtime = async ({ identity, own, contract, endpoint }, { 
   // Aborting the lifetime unregisters every tool. https://webmachinelearning.github.io/webmcp/#dom-modelcontext-registertool
   if (context) {
     const { signal } = lifetime;
-    const offered = new Map<string, ModelContextTool>();
-    const register = (tool: ModelContextTool) => context.registerTool(tool, { signal }).then(() => true, error => console.warn(`WebMCP did not accept the tool ${tool.name}:`, error));
-    const offer = async (tool: ModelContextTool) => await register(tool) && offered.set(tool.name, tool);
-    const offers = Object.entries<AnyPageTool>(tools).map(([name, tool]) => offer(pageTool(name, tool)));
-    const listed = client.listTools({ signal }).then(
+    const register = (tool: ModelContextTool) => context.registerTool(tool, { signal }).catch(error => console.warn(`WebMCP did not accept the tool ${tool.name}:`, error));
+    for (const [name, tool] of Object.entries<AnyPageTool>(tools)) void register(pageTool(name, tool));
+    void client.listTools({ signal }).then(
       ({ tools: listed }) => {
         const contractedNames = contract && new Set(contract.tools.map(tool => tool.name));
         for (const tool of listed) {
@@ -34,12 +32,11 @@ export const connect: Runtime = async ({ identity, own, contract, endpoint }, { 
           const visibility = typeof ui === "object" && ui !== null && "visibility" in ui ? ui.visibility : undefined;
           if (visibility != null && (!Array.isArray(visibility) || !visibility.includes("model"))) continue;
           const inputSchema = withoutFiles(tool.inputSchema);
-          if (inputSchema) offers.push(offer(serverTool(own, client, tool, inputSchema)));
+          if (inputSchema) void register(serverTool(own, client, tool, inputSchema));
         }
       },
       error => signal.aborted || console.warn(`Could not list the tools of ${own} for WebMCP:`, error),
     );
-    if (batch) listed.then(() => Promise.all(offers)).then(() => offered.size > 0 && register(batchTool(offered)));
   }
   return Object.freeze({ ...client, view: undefined, opened: undefined, close: async () => { lifetime.abort(); await client.close(); } });
 };
@@ -66,35 +63,6 @@ function serverTool(own: string, client: RuntimeClient, tool: Tool, inputSchema:
       // An agent can only supply arguments, so it cannot answer a question the server asks back.
       if (result.resultType === "input_required" || result.isError) throw new ToolCallError(own, tool.name, result);
       return result.structuredContent ?? result.content;
-    },
-  };
-}
-
-function batchTool(offered: Map<string, ModelContextTool>): ModelContextTool {
-  const call = { type: "object", properties: { tool: { enum: [...offered.keys()] }, input: { type: "object" } }, required: ["tool", "input"] };
-  const inputSchema = { type: "object", properties: { calls: { type: "array", items: call } }, required: ["calls"] };
-  const schema = fromJsonSchema<{ calls: { tool: string; input: Record<string, unknown> }[] }>(inputSchema);
-  const members = [...offered.values()];
-  return {
-    name: "call_tools",
-    description: "Run several of this page's tools in order, in one call. Stops at the first that fails, and returns the outputs before it and its error.",
-    inputSchema,
-    annotations: {
-      readOnlyHint: members.every(tool => tool.annotations.readOnlyHint),
-      consequentialHint: members.some(tool => tool.annotations.consequentialHint),
-      untrustedContentHint: members.some(tool => tool.annotations.untrustedContentHint),
-    },
-    execute: async (input, client) => {
-      const outputs = [];
-      try {
-        for (const { tool, input: args } of (await validate(schema, input, "arguments for call_tools")).calls) {
-          client.signal.throwIfAborted();
-          outputs.push(await offered.get(tool)!.execute(args, client));
-        }
-      } catch (error) {
-        return { outputs, error: String(error) };
-      }
-      return { outputs };
     },
   };
 }
