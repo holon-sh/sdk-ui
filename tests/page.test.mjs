@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import domino from "@mixmark-io/domino";
 
 const repository = dirname(dirname(fileURLToPath(import.meta.url)));
 const fixtures = join(repository, "tests/fixtures");
@@ -90,10 +91,10 @@ test("vite build gives the web page the link-preview tags it lacks for the og.pn
   writeFileSync(join(page, "ui/index.html"), shell.replace("<title>", "<!-- <title>Old</title> --><title>").replace("</head>", '<meta property="og:video" content="https://cdn.example.com/own.mp4" /></head>'));
   writeFileSync(join(page, "server.json"), JSON.stringify({ name: "example.com/checkout", description: 'Orders & "totals"', version: "1.2.0", websiteUrl: "https://checkout.example.com" }));
   build();
-  const tags = path => Object.fromEntries(Array.from(read(path).replace(/<!--.*?-->/gs, "").matchAll(/<meta (?:property|name)="((?:og|twitter):[^"]*)" content="([^"]*)"/g), ([, name, content]) => [name, content]));
+  const tags = path => Object.fromEntries(Array.from(domino.createDocument(read(path)).head.querySelectorAll("meta"), meta => [meta.getAttribute("property") ?? meta.getAttribute("name"), meta.getAttribute("content")]).filter(([name]) => /^(og|twitter):/.test(name)));
   const size = name => ({ [`${name}:width`]: "1200", [`${name}:height`]: "630" });
   assert.deepEqual(tags("dist/web/index.html"), {
-    "og:type": "website", "og:url": "https://checkout.example.com/", "og:title": "Checkout", "og:description": "Orders &#38; &#34;totals&#34;",
+    "og:type": "website", "og:url": "https://checkout.example.com/", "og:title": "Checkout", "og:description": 'Orders & "totals"',
     "og:image": "https://checkout.example.com/og.png", ...size("og:image"),
     "og:video": "https://cdn.example.com/own.mp4",
     "twitter:card": "player", "twitter:player": "https://checkout.example.com/og-player.html", ...size("twitter:player"),

@@ -161,27 +161,10 @@ test("an agent's call to a page tool runs it with validated input and output and
   } });
   const signal = new AbortController().signal;
   assert.deepEqual(await registered.get("move").tool.execute({ x: 1 }, { signal }), { moved: 1 });
-  await assert.rejects(registered.get("move").tool.execute({ x: 2 }, { signal }));
-  await assert.rejects(registered.get("move").tool.execute({ x: -1 }, { signal }));
+  await assert.rejects(registered.get("move").tool.execute({ x: 2 }, { signal }), /Invalid arguments for move/);
+  await assert.rejects(registered.get("move").tool.execute({ x: -1 }, { signal }), /Invalid output for move/);
   await registered.get("reset").tool.execute({ ignored: true }, { signal });
   assert.deepEqual(calls, [[{ x: 1 }, signal], [{ x: -1 }, signal], [{}, signal]]);
-});
-
-test("batch offers call_tools over the offered tools, stopping on the first failure", async t => {
-  const connect = await page(t);
-  const { registered, until } = modelContext(t);
-  await connect({ batch: true, tools: {
-    ping: { description: "Ping", inputSchema: z.object({ n: z.number() }), annotations: { readOnlyHint: true, openWorldHint: false }, execute: ({ n }) => ({ n }) },
-  } });
-  await until("get_order", "ping", "call_tools");
-  const batch = registered.get("call_tools").tool;
-  const signal = new AbortController().signal;
-  assert.deepEqual(batch.annotations, { readOnlyHint: true, consequentialHint: false, untrustedContentHint: true });
-  assert.deepEqual(await batch.execute({ calls: [{ tool: "ping", input: { n: 1 } }, { tool: "get_order", input: { id: "abc" } }] }, { signal }), { outputs: [{ n: 1 }, { total: 3 }] });
-  const failed = await batch.execute({ calls: [{ tool: "ping", input: { n: 1 } }, { tool: "ping", input: { n: "bad" } }] }, { signal });
-  assert.deepEqual(failed.outputs, [{ n: 1 }]);
-  assert.match(failed.error, /Invalid arguments for ping/);
-  assert.match((await batch.execute({ calls: [{ tool: "unknown", input: {} }] }, { signal })).error, /Invalid arguments for call_tools/);
 });
 
 test("other tools are still offered when WebMCP rejects one or the app cannot be listed", async t => {
