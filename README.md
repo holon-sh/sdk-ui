@@ -108,12 +108,14 @@ if (!view) {
 With the id, the same person can come back for the result, for an hour after the work ends:
 
 ```ts
-const run = app.exportOrders.task(localStorage.getItem("export")!);
-const state = await run.status(); // asks once, without waiting
-if (state.done) show(state.value);
-else showProgress(state.message);
+if (!view) {
+  const run = app.exportOrders.task(localStorage.getItem("export")!);
+  const state = await run.status(); // asks once, without waiting
+  if (state.done) show(state.value);
+  else showProgress(state.message);
 
-await run.cancel(); // asks the work to stop
+  await run.cancel(); // asks the work to stop
+}
 ```
 
 `app.exportOrders({ store: "sf" })` still works, and stops when the page goes away. A function without `task: true` has no `start`:
@@ -153,8 +155,10 @@ else await app.orders.watch({ store: "sf" }, render, { signal });
 A read that is declared as an event source can be subscribed to. The page gets each new row once:
 
 ```ts
-const placed = await app.events.subscribe("orderPlaced", { store: "sf" }, { signal });
-for await (const { data: order } of placed) notify(`New order: ${order.sku}`);
+if (!view) {
+  const placed = await app.events.subscribe("orderPlaced", { store: "sf" }, { signal });
+  for await (const { data: order } of placed) notify(`New order: ${order.sku}`);
+}
 ```
 
 ## The call that opened a view
