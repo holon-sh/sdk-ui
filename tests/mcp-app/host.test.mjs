@@ -22,21 +22,21 @@ async function view(t, { hostContext, tools, viewOptions = { autoResize: false }
   bridge.onsizechange = size => sizes.push(size);
   const [viewTransport, hostTransport] = InMemoryTransport.createLinkedPair();
   await bridge.connect(hostTransport);
-  const app = await connect({ identity, own: "checkout", contract, endpoint: "/mcp/checkout" }, { tools, view: { transport: viewTransport, ...viewOptions } });
-  t.after(async () => { await app.close(); await bridge.close(); });
-  return { app, bridge, sizes };
+  const page = await connect({ identity, own: "checkout", contract, endpoint: "/mcp/checkout" }, { tools, view: { transport: viewTransport, ...viewOptions } });
+  t.after(async () => { await page.close(); await bridge.close(); });
+  return { page, bridge, sizes };
 }
 
 test("a view introduces itself, calls the app through the host, and disconnects on close", async t => {
-  const { app, bridge } = await view(t);
+  const { page, bridge } = await view(t);
   bridge.oncalltool = async ({ arguments: args }) => ({ content: [], structuredContent: { total: args.id.length } });
   bridge.onreadresource = async ({ uri }) => ({ contents: [{ uri, mimeType: "application/json", text: JSON.stringify({ total: 1 }) }] });
-  assert.ok(app.view instanceof App);
+  assert.ok(page.view instanceof App);
   assert.deepEqual(bridge.getAppVersion(), { name: "example.com/checkout", version: "1.2.0" });
-  assert.deepEqual(await app.tools.get_order({ id: "abc" }), { total: 3 });
-  assert.deepEqual(await app.resources["orders://summary"].read(), { total: 1 });
+  assert.deepEqual(await page.app.tools.get_order({ id: "abc" }), { total: 3 });
+  assert.deepEqual(await page.app.resources["orders://summary"].read(), { total: 1 });
   const closed = new Promise(resolve => { bridge.onclose = resolve; });
-  await app.close();
+  await page.close();
   await closed;
 });
 
@@ -75,10 +75,10 @@ test("the host's agent lists the page's tools and gets each outcome as an MCP re
 test("opened is the call that opened the view, with what its tool returns", async t => {
   const toolInfo = { id: 1, tool: { name: "get_order", inputSchema: { type: "object" } } };
   const open = async (hostContext, send) => {
-    const { app, bridge } = await view(t, { hostContext });
+    const { page, bridge } = await view(t, { hostContext });
     await bridge.sendToolInput({ arguments: { id: "abc" } });
     await send(bridge);
-    return app.opened;
+    return page.opened;
   };
   assert.deepEqual(await open({ toolInfo }, bridge => bridge.sendToolResult({ content: [], structuredContent: { total: 3 } })), { tool: "get_order", input: { id: "abc" }, output: { total: 3 } });
   await assert.rejects(open({ toolInfo }, bridge => bridge.sendToolResult({ isError: true, content: [{ type: "text", text: "No such order." }] })), ToolCallError);

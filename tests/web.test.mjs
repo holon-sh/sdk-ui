@@ -41,9 +41,9 @@ async function page(t, tools = {}, { register = () => {}, origin } = {}) {
   t.after(() => { delete globalThis.location; });
   const contract = { tools: Object.keys(served).map(name => ({ name, inputSchema: { type: "object" }, ...(name === "get_order" && { outputSchema: z.toJSONSchema(order.output) }) })) };
   return async options => {
-    const app = await connect({ identity, own: "checkout", contract, endpoint: "/mcp" }, options);
-    t.after(() => app.close());
-    return app;
+    const connected = await connect({ identity, own: "checkout", contract, endpoint: "/mcp" }, options);
+    t.after(() => connected.close());
+    return connected;
   };
 }
 
@@ -70,12 +70,12 @@ test("a web page has no view or opening call, and binds its app at a relative or
   const here = await connect({ web: { endpoint: "/mcp", fetch: customFetch } });
   assert.equal(here.view, undefined);
   assert.equal(here.opened, undefined);
-  assert.deepEqual(await here.tools.get_order({ id: "abc" }), { total: 3 });
+  assert.deepEqual(await here.app.tools.get_order({ id: "abc" }), { total: 3 });
   assert.notEqual(customFetch.mock.callCount(), 0);
   const { origin } = globalThis.location;
   globalThis.location = { origin: "http://127.0.0.1:9" };
   const elsewhere = await connect({ web: { endpoint: `${origin}/mcp` } });
-  assert.deepEqual(await elsewhere.tools.get_order({ id: "abcd" }), { total: 4 });
+  assert.deepEqual(await elsewhere.app.tools.get_order({ id: "abcd" }), { total: 4 });
 });
 
 test("a web page offers its own tools and the app's model-visible tools to WebMCP until it closes", async t => {
@@ -86,7 +86,7 @@ test("a web page offers its own tools and the app's model-visible tools to WebMC
     view_only: [{ description: "View only", _meta: { ui: { visibility: ["app"] } } }, empty],
   }, { register: server => server.registerTool("uncontracted", { description: "Added after the contract was generated" }, empty) });
   const { registered, until } = modelContext(t);
-  const app = await connect({ tools: {
+  const { close } = await connect({ tools: {
     select: { description: "Select shapes", inputSchema: z.object({ ids: z.array(z.string()) }), annotations: { title: "Select", openWorldHint: false }, execute: () => ({}) },
   } });
   // MCP's hints read with their own defaults, then translated: unannotated means consequential and untrusted. A tool
@@ -103,7 +103,7 @@ test("a web page offers its own tools and the app's model-visible tools to WebMC
   const fields = ({ title, description, inputSchema, outputSchema, annotations }) => ({ title, description, input: Object.keys(inputSchema?.properties ?? {}), output: Boolean(outputSchema), annotations });
   assert.deepEqual(Object.fromEntries([...registered].map(([name, { tool }]) => [name, fields(tool)])), offered);
 
-  await app.close();
+  await close();
   assert.ok([...registered.values()].every(({ options }) => options.signal.aborted));
 });
 
@@ -166,7 +166,7 @@ test("a tool's yes-or-no question goes to the person once, unless the page answe
     link: asking(inputRequired.elicitUrl({ message: "Connect your account.", url: "https://checkout.example/connect" })),
   });
   const { registered, until } = modelContext(t);
-  const { tools, callTool } = await connect();
+  const { app: { tools, callTool } } = await connect();
   await until("remove");
   t.after(() => { delete globalThis.confirm; });
   const unanswered = thrown => thrown instanceof ToolCallError && thrown.result.resultType === "input_required";
