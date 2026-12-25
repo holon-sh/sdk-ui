@@ -33,7 +33,7 @@ test("a view introduces itself, calls the app through the host, and disconnects 
   bridge.onreadresource = async ({ uri }) => ({ contents: [{ uri, mimeType: "application/json", text: JSON.stringify({ total: 1 }) }] });
   assert.ok(page.view instanceof App);
   assert.deepEqual(bridge.getAppVersion(), { name: "example.com/checkout", version: "1.2.0" });
-  assert.deepEqual(await page.app.tools.get_order({ id: "abc" }), { total: 3 });
+  assert.deepEqual(await page.app.get_order({ id: "abc" }), { total: 3 });
   assert.deepEqual(await page.app.resources["orders://summary"].read(), { total: 1 });
   const closed = new Promise(resolve => { bridge.onclose = resolve; });
   await page.close();
@@ -83,8 +83,9 @@ test("opened is the call that opened the view, with what its tool returns", asyn
   assert.deepEqual(await open({ toolInfo }, bridge => bridge.sendToolResult({ content: [], structuredContent: { total: 3 } })), { tool: "get_order", input: { id: "abc" }, output: { total: 3 } });
   await assert.rejects(open({ toolInfo }, bridge => bridge.sendToolResult({ isError: true, content: [{ type: "text", text: "No such order." }] })), ToolCallError);
   await assert.rejects(open({ toolInfo }, bridge => bridge.sendToolCancelled({ reason: "The person stopped it." })), /The person stopped it/);
-  // Without toolInfo, the host does not say which tool it was, so the call comes as delivered.
-  assert.deepEqual(await open({}, bridge => bridge.sendToolResult({ content: [], structuredContent: { total: 3 } })), { tool: undefined, input: { id: "abc" }, output: { content: [], structuredContent: { total: 3 } } });
+  // Without toolInfo, the host does not say which tool it was, and a tool named as an MCP namespace has no function, so
+  // the call comes as delivered.
+  for (const hostContext of [{}, { toolInfo: { id: 1, tool: { name: "tools", inputSchema: { type: "object" } } } }]) assert.deepEqual(await open(hostContext, bridge => bridge.sendToolResult({ content: [], structuredContent: { total: 3 } })), { tool: undefined, input: { id: "abc" }, output: { content: [], structuredContent: { total: 3 } } });
 });
 
 test("an opening call that fails is no unhandled rejection when the page ignores it", async t => {

@@ -39,13 +39,13 @@ import { connect } from "#holon-ui";
 
 const { app } = await connect();
 
-const greeting = await app.tools.greet({ name: "Ada" }); // Hello, Ada!
-const { content } = await app.callTool({ name: "greet", arguments: { name: "Ada" } }); // the whole MCP result
+const greeting = await app.greet({ name: "Ada" }); // Hello, Ada!
+const { content } = await app.tools.call({ name: "greet", arguments: { name: "Ada" } }); // the whole MCP result
 
-await app.tools.great({ name: "Ada" });
+await app.great({ name: "Ada" });
 // error TS2551: Property 'great' does not exist on type '{ ... }'. Did you mean 'greet'?
 
-await app.tools.greet({ name: 42 });
+await app.greet({ name: 42 });
 // error TS2322: Type 'number' is not assignable to type 'string'.
 
 greeting.toFixed();
@@ -77,14 +77,14 @@ On a web page, the browser's agent can also use your server's tools. Inside a ho
 A function declared with `confirm` asks before it runs. On a web page, the person answers in the browser's confirm dialog, or in its prompt when there is text to type:
 
 ```ts
-await app.tools.remove({ sku: "mug" }); // the dialog asks "Remove mug?"
-await app.tools.clear(); // the prompt asks "Remove everything? Type clear to confirm"
+await app.remove({ sku: "mug" }); // the dialog asks "Remove mug?"
+await app.clear(); // the prompt asks "Remove everything? Type clear to confirm"
 ```
 
 If they cancel or type anything else, the call fails and the function does nothing. To ask in a dialog of your own, pass `elicit`:
 
 ```ts
-await app.tools.remove({ sku: "mug" }, { elicit: async ({ message }) => ({ action: (await showDialog(message)) ? "accept" : "decline" }) });
+await app.remove({ sku: "mug" }, { elicit: async ({ message }) => ({ action: (await showDialog(message)) ? "accept" : "decline" }) });
 ```
 
 When `confirm` asks the person to type some text, `elicit` answers with `content: { confirmation: text }`.

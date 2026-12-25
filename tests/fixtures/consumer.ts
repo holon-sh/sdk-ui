@@ -1,8 +1,15 @@
-import type { Connect, ElicitHandler, ToolCallOptions, ToolClient } from "holon-ui/runtime";
+import type { Connect, ElicitHandler, ToolCallOptions } from "holon-ui/runtime";
 import { z } from "zod";
 
 type FileInput = { id: string; mimeType: string; size: number };
-declare const connect: Connect<ToolClient<{ get_order: { orderId: string }; list_orders: { status?: string }; count_orders: {}; upload: { file: FileInput; crop: [number, number] } }, { get_order: { total: number } }, {}, {}, {}, { count_orders: "text" }>>;
+declare const connect: Connect<{
+  inputs: { get_order: { orderId: string }; list_orders: { status?: string }; count_orders: {}; upload: { file: FileInput; crop: [number, number] }; tasks: { list: string } };
+  outputs: { get_order: { total: number }; tasks: { open: number } };
+  returns: { count_orders: "text" };
+  resources: { "orders://summary": { total: number } };
+  subscriptions: {};
+  occurrences: {};
+}>;
 
 const { app, view, opened } = await connect({
   tools: {
@@ -13,21 +20,32 @@ const { app, view, opened } = await connect({
     wrong: { description: "Wrong", inputSchema: z.object({ ids: z.array(z.string()) }), execute: ({ names }) => names },
   },
 });
-(await app.tools.get_order({ orderId: "own" })).total.toFixed();
+(await app.get_order({ orderId: "own" })).total.toFixed();
+(await app.resources["orders://summary"].read()).total.toFixed();
+const listed = await app.tools.call({ name: "tasks", arguments: { list: "inbox" } });
+if (listed.resultType === "complete" && !listed.isError) listed.structuredContent.open.toFixed();
+app.get_order.prepare({ orderId: "own" }).arguments;
+// @ts-expect-error A tool named as one of MCP's namespaces is called by name.
+void app.tasks({ list: "inbox" });
 // A tool with no required input is called without one.
-void app.tools.list_orders();
+void app.list_orders();
 if (view) {
   // @ts-expect-error A host cannot upload a Blob.
-  void app.tools.upload({ file: new Blob(["x"]), crop: [0, 1] });
+  void app.upload({ file: new Blob(["x"]), crop: [0, 1] });
   // @ts-expect-error The tool takes two numbers.
-  void app.tools.upload({ file: { id: "f", mimeType: "image/png", size: 1 }, crop: [0, 1, 2] });
+  void app.upload({ file: { id: "f", mimeType: "image/png", size: 1 }, crop: [0, 1, 2] });
   // @ts-expect-error A host does not relay the tool's questions.
-  void app.tools.get_order({ orderId: "own" }, { elicit: async () => ({ action: "decline" }) });
-  void app.callTool({ name: "list_orders", arguments: {} }, { timeout: 1000 });
+  void app.get_order({ orderId: "own" }, { elicit: async () => ({ action: "decline" }) });
+  void app.tools.call({ name: "list_orders", arguments: {} }, { timeout: 1000 });
+  // @ts-expect-error A host cannot list the app's tools.
+  void app.tools.list();
+  // @ts-expect-error A host does not relay the tool's questions.
+  void app.tools.call({ name: "tasks", arguments: { list: "inbox" } }, { elicit: async () => ({ action: "decline" }) });
 } else {
-  void app.tools.upload({ file: new Blob(["x"]), crop: [0, 1] });
+  void app.tools.list();
+  void app.upload({ file: new Blob(["x"]), crop: [0, 1] });
   const elicit: ElicitHandler = () => ({ action: "decline" });
-  void app.tools.get_order({ orderId: "own" }, { elicit } satisfies ToolCallOptions);
+  void app.get_order({ orderId: "own" }, { elicit } satisfies ToolCallOptions);
 }
 const call = await opened;
 // @ts-expect-error Until narrowed by its tool, the output is not known.
@@ -39,3 +57,5 @@ if (call?.tool === "count_orders") call.output.trim();
 view.close();
 // @ts-expect-error A page tool cannot take the name of one of the app's tools.
 connect({ tools: { get_order: { description: "Shadow", execute: () => {} } } });
+// @ts-expect-error Nor one that is called by name.
+connect({ tools: { tasks: { description: "Shadow", execute: () => {} } } });
