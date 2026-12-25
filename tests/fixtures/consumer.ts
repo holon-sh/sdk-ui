@@ -54,6 +54,11 @@ const call = await opened;
 call?.output.total;
 if (call?.tool === "get_order") call.output.total.toFixed();
 if (call?.tool === "list_orders") call.input.status?.trim();
+if (call?.tool === "upload") {
+  call.input.file.mimeType.trim();
+  // @ts-expect-error The host passes on what the call sent for the file, not the file.
+  call.input.file.stream();
+}
 if (call?.tool === "count_orders") call.output.trim();
 // @ts-expect-error The view is undefined on a web page.
 view.close();
