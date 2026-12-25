@@ -23,6 +23,9 @@
       "default": "./dist/vite.js"
     }
   },
+  "bin": {
+    "holon-ui-dev": "dist/dev.js"
+  },
   "files": [
     "dist",
     "README.md"
@@ -38,7 +41,13 @@
     "turndown": "^7.2.5"
   },
   "peerDependencies": {
-    "@modelcontextprotocol/ext-apps": "^2.0.0"
+    "@modelcontextprotocol/ext-apps": "^2.0.0",
+    "vite": "^8.0.0"
+  },
+  "peerDependenciesMeta": {
+    "vite": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@modelcontextprotocol/ext-apps": "^2.2.0",
