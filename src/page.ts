@@ -37,20 +37,23 @@ export type HostClient<C extends Client> = C extends ToolClient<infer I, infer O
 export type Opened<C extends Client> =
   | { [K in keyof C["tools"] & string]: C["tools"][K] extends (input: infer I, ...rest: never[]) => Promise<infer O> ? { tool: K; input: NonNullable<I>; output: O } : never }[keyof C["tools"] & string]
   | { tool: undefined; input: Record<string, unknown>; output: unknown };
-/** The page's own app C, as a view in an MCP Apps host or as a web page, told apart by view. Only a web page can list the app's tools, upload Blobs, watch a resource or subscribe to events. There, a question from a tool called through tools goes to the person in the browser's confirm dialog if it takes a yes or no, or its prompt dialog if it takes one text, unless the call passes elicit. close() also unregisters the page's tools and closes the view. */
+/** A page, as a view in an MCP Apps host or as a web page, told apart by view. app is the client of the page's own app C. Only on a web page can app list the app's tools, upload Blobs, watch a resource or subscribe to events. There, a question from a tool called through app.tools goes to the person in the browser's confirm dialog if it takes a yes or no, or its prompt dialog if it takes one text, unless the call passes elicit. close() takes back the tools the page offered to an agent, and closes the view in a host, or app on a web page. */
 export type Page<C extends Client> =
-  | (HostClient<C> & {
-    close(): Promise<void>;
+  | {
+    readonly app: HostClient<C>;
     /** The connected ext-apps App, for host-only features. */
     readonly view: App;
     /** The tool call that opened the view, with the output its tool returns. */
     readonly opened: Promise<Opened<C>>;
-  })
-  | (C & {
+    close(): Promise<void>;
+  }
+  | {
+    readonly app: C;
     /** Undefined on a web page. */
     readonly view: undefined;
     readonly opened: undefined;
-  });
+    close(): Promise<void>;
+  };
 /** connect, narrowed by the generated #holon-ui module to the client C of the project's own app. A page tool cannot take the name of one of the app's tools. */
 export type Connect<C extends Client> = <S extends Record<string, unknown> = {}, O extends Record<string, unknown> = {}>(options?: ConnectOptions<S, O> & { tools?: { [K in keyof C["tools"]]?: never } }) => Promise<Page<C>>;
 export interface OwnApp {

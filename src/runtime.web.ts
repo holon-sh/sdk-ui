@@ -39,7 +39,7 @@ export const connect: Runtime = async ({ identity, own, contract, endpoint }, { 
       error => signal.aborted || console.warn(`Could not list the tools of ${own} for WebMCP:`, error),
     );
   }
-  return Object.freeze({ ...client, tools: asking(client.tools), view: undefined, opened: undefined, close: async () => { lifetime.abort(); await client.close(); } });
+  return Object.freeze({ app: Object.freeze({ ...client, tools: asking(client.tools) }), view: undefined, opened: undefined, close: async () => { lifetime.abort(); await client.close(); } });
 };
 
 const dialog: ElicitHandler = params => {

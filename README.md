@@ -28,7 +28,7 @@ The server declares a function:
 export const greet = app.fn.read(({ name }: { name: string }): string => `Hello, ${name}!`, { page: true });
 ```
 
-The page connects and calls it, and gets what the function returned. `holon types check` checks those calls against the server's tools, so a wrong tool name, argument, or result type fails the check:
+The page connects and calls it through `app`, and gets what the function returned. `holon types check` checks those calls against the server's tools, so a wrong tool name, argument, or result type fails the check:
 
 ```sh
 npx holon types check
@@ -37,7 +37,7 @@ npx holon types check
 ```ts
 import { connect } from "#holon-ui";
 
-const app = await connect();
+const { app } = await connect();
 
 const greeting = await app.tools.greet({ name: "Ada" }); // Hello, Ada!
 const { content } = await app.callTool({ name: "greet", arguments: { name: "Ada" } }); // the whole MCP result
@@ -57,7 +57,7 @@ greeting.toFixed();
 A page can define its own tools for an AI agent to use, such as selecting shapes on a board the person is looking at. `connect` offers them to whichever agent is present, the host's agent or the browser's:
 
 ```ts
-const app = await connect({
+const { app } = await connect({
   tools: {
     select_shapes: {
       description: "Select shapes on the board the person is looking at.",
@@ -93,17 +93,19 @@ Inside a host, the page can't answer. The host asks the person if it can, and ot
 
 ## The call that opened a view
 
-Inside an MCP Apps host, a page opens because a tool ran. `app.opened` is that tool call and its result. On a web page it is `undefined`.
+Inside an MCP Apps host, a page opens because a tool ran. `opened` is that tool call and its result. On a web page it is `undefined`.
 
 ```ts
-const opened = await app.opened;
-if (opened?.tool === "greet") greeting.value = opened.output;
+const { view, opened } = await connect();
+
+const call = await opened;
+if (call?.tool === "greet") greeting.value = call.output;
 ```
 
-Features that only exist inside a host are on `app.view`:
+Features that only exist inside a host are on `view`:
 
 ```ts
-if (app.view) app.view.onhostcontextchanged = ({ theme }) => { if (theme) document.documentElement.style.colorScheme = theme; };
+if (view) view.onhostcontextchanged = ({ theme }) => { if (theme) document.documentElement.style.colorScheme = theme; };
 ```
 
 ## Building the page
