@@ -51,6 +51,7 @@
     "@types/turndown": "^5.0.6",
     "typescript": "~7.1.2",
     "vite": "8.4.2",
+    "webmcp-types": "^0.2.1",
     "zod": "4.6.7"
   }
 }
