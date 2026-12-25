@@ -37,7 +37,7 @@ export type HostClient<C extends Client> = C extends ToolClient<infer I, infer O
 export type Opened<C extends Client> =
   | { [K in keyof C["tools"] & string]: C["tools"][K] extends (input: infer I, ...rest: never[]) => Promise<infer O> ? { tool: K; input: NonNullable<I>; output: O } : never }[keyof C["tools"] & string]
   | { tool: undefined; input: Record<string, unknown>; output: unknown };
-/** A page, as a view in an MCP Apps host or as a web page, told apart by view. app is the client of the page's own app C. Only on a web page can app list the app's tools, upload Blobs, watch a resource or subscribe to events. There, a yes-or-no question from a tool called through app.tools goes to the person in the browser's confirm dialog, unless the call passes elicit. close() takes back the tools the page offered to an agent, and closes the view in a host, or app on a web page. */
+/** A page, as a view in an MCP Apps host or as a web page, told apart by view. app is the client of the page's own app C. Only on a web page can app list the app's tools, upload Blobs, watch a resource or subscribe to events. There, a question from a tool called through app.tools goes to the person in the browser's confirm dialog if it takes a yes or no, or its prompt dialog if it takes one text, unless the call passes elicit. close() takes back the tools the page offered to an agent, and closes the view in a host, or app on a web page. */
 export type Page<C extends Client> =
   | {
     readonly app: HostClient<C>;

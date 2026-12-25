@@ -155,20 +155,25 @@ test("an agent's call to an app tool returns its output, fails as the tool did, 
   await assert.rejects(slow);
 });
 
-test("a tool's yes-or-no question goes to the person once, unless the page answers it, and any other question is left to the page", async t => {
+test("a tool's question for a yes or no or for one text goes to the person once, unless the page answers it, and any other question is left to the page", async t => {
   const asking = question => [{}, async ({ mcpReq: { inputResponses } }) => inputResponses
-    ? { isError: !acceptedContent(inputResponses, "answer"), content: [{ type: "text", text: inputResponses.answer.action }] }
+    ? { isError: !acceptedContent(inputResponses, "answer"), content: [{ type: "text", text: inputResponses.answer.action }], structuredContent: inputResponses.answer }
     : inputRequired({ inputRequests: { answer: question } })];
   const connect = await page(t, {
     remove: asking(inputRequired.elicit({ message: "Remove the order?", requestedSchema: { type: "object", properties: {} } })),
     clear: asking(inputRequired.elicit({ message: "Remove every order?" })),
+    purge: asking(inputRequired.elicit({ message: "Purge the orders?", requestedSchema: { type: "object", properties: { confirmation: { type: "string", title: "Type purge to confirm" } }, required: ["confirmation"] } })),
     ship: asking(inputRequired.elicit({ message: "Which size?", requestedSchema: z.object({ size: z.string() }) })),
+    gift: asking(inputRequired.elicit({ message: "Who is it for?", requestedSchema: z.object({ name: z.string(), note: z.string() }) })),
+    split: asking(inputRequired.elicit({ message: "How many parcels?", requestedSchema: z.object({ parcels: z.number() }) })),
+    wrap: asking(inputRequired.elicit({ message: "Which paper?", requestedSchema: { type: "object", properties: { paper: { type: "string", enum: ["plain", "striped"] } }, required: ["paper"] } })),
+    send: asking(inputRequired.elicit({ message: "How fast?", requestedSchema: { type: "object", properties: { speed: { type: "string", oneOf: [{ const: "air", title: "By air" }, { const: "sea", title: "By sea" }] } }, required: ["speed"] } })),
     link: asking(inputRequired.elicitUrl({ message: "Connect your account.", url: "https://checkout.example/connect" })),
   });
   const { registered, until } = modelContext(t);
   const { app: { tools, callTool } } = await connect();
   await until("remove");
-  t.after(() => { delete globalThis.confirm; });
+  t.after(() => { delete globalThis.confirm; delete globalThis.prompt; });
   const unanswered = thrown => thrown instanceof ToolCallError && thrown.result.resultType === "input_required";
 
   globalThis.confirm = t.mock.fn(message => message === "Remove the order?");
@@ -176,16 +181,31 @@ test("a tool's yes-or-no question goes to the person once, unless the page answe
   await assert.rejects(tools.clear(), { name: "ToolCallError", text: "decline" });
   assert.deepEqual(globalThis.confirm.mock.calls.map(call => call.arguments), [["Remove the order?"], ["Remove every order?"]]);
 
+  const typed = ["purge", "L", null];
+  globalThis.prompt = t.mock.fn(() => typed.shift());
+  assert.deepEqual((await tools.purge()).structuredContent, { action: "accept", content: { confirmation: "purge" } });
+  assert.deepEqual((await tools.ship()).structuredContent, { action: "accept", content: { size: "L" } });
+  await assert.rejects(tools.purge(), { name: "ToolCallError", text: "decline" });
+  assert.deepEqual(globalThis.prompt.mock.calls.map(call => call.arguments), [["Purge the orders?\nType purge to confirm"], ["Which size?"], ["Purge the orders?\nType purge to confirm"]]);
+
   globalThis.confirm = t.mock.fn(() => true);
+  globalThis.prompt = t.mock.fn(() => "purge");
   await assert.rejects(tools.remove({}, { elicit: () => ({ action: "cancel" }) }), { text: "cancel" });
-  await assert.rejects(tools.ship(), unanswered);
+  await assert.rejects(tools.purge({}, { elicit: () => ({ action: "cancel" }) }), { text: "cancel" });
+  await assert.rejects(tools.gift(), unanswered);
+  await assert.rejects(tools.split(), unanswered);
+  await assert.rejects(tools.wrap(), unanswered);
+  await assert.rejects(tools.send(), unanswered);
   await assert.rejects(tools.link(), unanswered);
   await assert.rejects(registered.get("remove").tool.execute({}, {}), unanswered);
   assert.equal((await callTool({ name: "remove", arguments: {} })).resultType, "input_required");
   assert.equal(globalThis.confirm.mock.callCount(), 0);
+  assert.equal(globalThis.prompt.mock.callCount(), 0);
 
   delete globalThis.confirm;
+  delete globalThis.prompt;
   await assert.rejects(tools.remove(), unanswered);
+  await assert.rejects(tools.purge(), unanswered);
 });
 
 test("an agent's call to a page tool runs it with validated input and output and the agent's signal", async t => {
