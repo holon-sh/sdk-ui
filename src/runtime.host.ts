@@ -9,10 +9,28 @@ import { validate, type AnyPageTool, type Opened, type Runtime } from "./page.js
 
 export { bindApps, ToolCallError };
 
+// An App that stops reporting its size when it closes. ext-apps (2.2.0) goes on watching the document, and each new
+// size is a notification the closed transport rejects, with nobody to catch it. Its observer stops without cancelling
+// a frame already scheduled, which still measures, so a closed view also drops the report.
+class View extends App {
+  #stopSizeReports?: () => void;
+  // App.connect() calls this when autoResize is on, and discards what it returns.
+  override setupSizeChangedNotifications(): () => void {
+    return (this.#stopSizeReports = super.setupSizeChangedNotifications());
+  }
+  override async close(): Promise<void> {
+    this.#stopSizeReports?.();
+    await super.close();
+  }
+  override async sendSizeChanged(size: Parameters<App["sendSizeChanged"]>[0]): Promise<void> {
+    if (this.transport) await super.sendSizeChanged(size);
+  }
+}
+
 export const connect: Runtime = async ({ identity, own, contract }, { tools = {}, view: { transport, ...options } = {} } = {}) => {
   const bind = (session: ToolSession) => bindApps(identity, { [own]: contract }, { [own]: { session } })[own];
   // ext-apps turns autoResize on only when it gets no options at all, and without it a host leaves the view at its first height.
-  const view = new App({ name: identity.name, version: identity.version }, {}, { autoResize: true, ...options });
+  const view = new View({ name: identity.name, version: identity.version }, {}, { autoResize: true, ...options });
   const session: ToolSession = {
     callTool: (request, { signal, timeout } = {}) => view.callServerTool(request, { signal, timeout }),
     readResource: (request, { signal, timeout } = {}) => view.readServerResource(request, { signal, timeout }),
