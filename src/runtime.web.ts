@@ -49,9 +49,9 @@ const dialog: ElicitHandler = params => {
     if (typeof globalThis.confirm !== "function") return;
     return globalThis.confirm(params.message) ? { action: "accept", content: {} } : { action: "decline" };
   }
-  const [name, { type, title }] = field;
-  if (others.length > 0 || type !== "string" || typeof globalThis.prompt !== "function") return;
-  const typed = globalThis.prompt(title ? `${params.message}\n${title}` : params.message);
+  const [name, schema] = field;
+  if (others.length > 0 || schema.type !== "string" || "enum" in schema || "oneOf" in schema || typeof globalThis.prompt !== "function") return;
+  const typed = globalThis.prompt(schema.title ? `${params.message}\n${schema.title}` : params.message);
   return typed === null ? { action: "decline" } : { action: "accept", content: { [name]: typed } };
 };
 

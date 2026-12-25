@@ -166,6 +166,8 @@ test("a tool's question for a yes or no or for one text goes to the person once,
     ship: asking(inputRequired.elicit({ message: "Which size?", requestedSchema: z.object({ size: z.string() }) })),
     gift: asking(inputRequired.elicit({ message: "Who is it for?", requestedSchema: z.object({ name: z.string(), note: z.string() }) })),
     split: asking(inputRequired.elicit({ message: "How many parcels?", requestedSchema: z.object({ parcels: z.number() }) })),
+    wrap: asking(inputRequired.elicit({ message: "Which paper?", requestedSchema: { type: "object", properties: { paper: { type: "string", enum: ["plain", "striped"] } }, required: ["paper"] } })),
+    send: asking(inputRequired.elicit({ message: "How fast?", requestedSchema: { type: "object", properties: { speed: { type: "string", oneOf: [{ const: "air", title: "By air" }, { const: "sea", title: "By sea" }] } }, required: ["speed"] } })),
     link: asking(inputRequired.elicitUrl({ message: "Connect your account.", url: "https://checkout.example/connect" })),
   });
   const { registered, until } = modelContext(t);
@@ -192,6 +194,8 @@ test("a tool's question for a yes or no or for one text goes to the person once,
   await assert.rejects(tools.purge({}, { elicit: () => ({ action: "cancel" }) }), { text: "cancel" });
   await assert.rejects(tools.gift(), unanswered);
   await assert.rejects(tools.split(), unanswered);
+  await assert.rejects(tools.wrap(), unanswered);
+  await assert.rejects(tools.send(), unanswered);
   await assert.rejects(tools.link(), unanswered);
   await assert.rejects(registered.get("remove").tool.execute({}, {}), unanswered);
   assert.equal((await callTool({ name: "remove", arguments: {} })).resultType, "input_required");
