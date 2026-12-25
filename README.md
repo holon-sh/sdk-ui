@@ -121,6 +121,8 @@ export default defineConfig({ plugins: [holon()] });
 
 `create-holon-app` sets this up for you.
 
+Under `holon dev` the page isn't built. Your project's own Vite serves it at the session's URL, with your `vite.config.ts` as it is, so a save shows up in the open page as it does when you run `vite` on your machine. With `@vitejs/plugin-react`, components keep their state.
+
 ## Community
 
 Ask questions and share what you're building on the [Holon Discord](https://discord.gg/jXExyBdy).
