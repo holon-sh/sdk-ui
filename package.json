@@ -12,9 +12,6 @@
     "node": ">=22.19"
   },
   "sideEffects": false,
-  "publishConfig": {
-    "access": "public"
-  },
   "exports": {
     "./runtime": {
       "types": "./dist/runtime.web.d.ts",
@@ -51,6 +48,7 @@
     "@types/turndown": "^5.0.6",
     "typescript": "~7.1.2",
     "vite": "8.4.2",
+    "webmcp-types": "^0.2.1",
     "zod": "4.6.7"
   }
 }
