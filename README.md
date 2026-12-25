@@ -74,19 +74,20 @@ On a web page, the browser's agent can also use your server's tools. Inside a ho
 
 ## Functions that ask first
 
-A function declared with `confirm` asks before it runs. On a web page, the person answers in the browser's confirm dialog:
+A function declared with `confirm` asks before it runs. On a web page, the person answers in the browser's confirm dialog, or in its prompt when there is text to type:
 
 ```ts
 await app.tools.remove({ sku: "mug" }); // the dialog asks "Remove mug?"
+await app.tools.clear(); // the prompt asks "Remove everything? Type clear to confirm"
 ```
 
-If they cancel, the call fails and the function does nothing. To ask in a dialog of your own, pass `elicit`:
+If they cancel or type anything else, the call fails and the function does nothing. To ask in a dialog of your own, pass `elicit`:
 
 ```ts
 await app.tools.remove({ sku: "mug" }, { elicit: async ({ message }) => ({ action: (await showDialog(message)) ? "accept" : "decline" }) });
 ```
 
-The browser's dialog can't take text, so when `confirm` asks the person to type some, the call fails unless `elicit` answers with `content: { confirmation: text }`.
+When `confirm` asks the person to type some text, `elicit` answers with `content: { confirmation: text }`.
 
 Inside a host, the page can't answer. The host asks the person if it can, and otherwise the call fails.
 

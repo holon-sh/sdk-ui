@@ -1,4 +1,4 @@
-import type { Connect, ToolClient } from "holon-ui/runtime";
+import type { Connect, ElicitHandler, ToolCallOptions, ToolClient } from "holon-ui/runtime";
 import { z } from "zod";
 
 type FileInput = { id: string; mimeType: string; size: number };
@@ -26,6 +26,8 @@ if (app.view) {
   void app.callTool({ name: "list_orders", arguments: {} }, { timeout: 1000 });
 } else {
   void app.tools.upload({ file: new Blob(["x"]), crop: [0, 1] });
+  const elicit: ElicitHandler = () => ({ action: "decline" });
+  void app.tools.get_order({ orderId: "own" }, { elicit } satisfies ToolCallOptions);
 }
 const opened = await app.opened;
 // @ts-expect-error Until narrowed by its tool, the output is not known.
