@@ -12,6 +12,8 @@ const summary = z.toJSONSchema(z.object({ total: z.number() }));
 const contract = {
   tools: [{ name: "get_order", inputSchema: z.toJSONSchema(z.strictObject({ id: z.string() }), { io: "input" }), outputSchema: summary }],
   resources: [{ name: "orders://summary", outputSchema: summary }],
+  tasks: { get_order: true },
+  reads: { get_order: true },
 };
 
 // Opens the page as a view inside a real ext-apps host, which records each size the view reports. Node has no document
@@ -35,6 +37,8 @@ test("a view introduces itself, calls the app through the host, and disconnects 
   assert.deepEqual(bridge.getAppVersion(), { name: "example.com/checkout", version: "1.2.0" });
   assert.deepEqual(await page.app.get_order({ id: "abc" }), { total: 3 });
   assert.deepEqual(await page.app.resources["orders://summary"].read(), { total: 1 });
+  // A host relays plain calls only.
+  assert.deepEqual([Object.keys(page.app.get_order), "tasks" in page.app, "events" in page.app], [["prepare"], false, false]);
   const closed = new Promise(resolve => { bridge.onclose = resolve; });
   await page.close();
   await closed;

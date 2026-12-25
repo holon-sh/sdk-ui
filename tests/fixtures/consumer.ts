@@ -1,4 +1,4 @@
-import type { Connect, ElicitHandler, ToolCallOptions } from "holon-ui/runtime";
+import { TaskInterrupted, type Connect, type ElicitHandler, type Task, type ToolCallOptions } from "holon-ui/runtime";
 import type { File } from "holon-ui/ext/files";
 import { z } from "zod";
 
@@ -7,8 +7,10 @@ declare const connect: Connect<{
   outputs: { get_order: { total: number }; tasks: { open: number } };
   returns: { count_orders: "text" };
   resources: { "orders://summary": { total: number } };
-  subscriptions: {};
-  occurrences: {};
+  subscriptions: { order_placed: { store: string } };
+  occurrences: { order_placed: { sku: string } };
+  tasks: { count_orders: true };
+  reads: { get_order: true };
 }>;
 
 const { app, view, opened } = await connect({
@@ -43,11 +45,28 @@ if (view) {
   void app.tools.list();
   // @ts-expect-error A host does not relay the tool's questions.
   void app.tools.call({ name: "tasks", arguments: { list: "inbox" } }, { elicit: async () => ({ action: "decline" }) });
+  // @ts-expect-error A host relays no tasks.
+  void app.count_orders.start();
+  // @ts-expect-error Nor the notices that a watched read listens for.
+  void app.get_order.watch({ orderId: "own" }, () => {});
+  // @ts-expect-error Nor events.
+  void app.events;
 } else {
   void app.tools.list();
   void app.upload({ file: new Blob(["x"]), crop: [0, 1] });
   const elicit: ElicitHandler = () => ({ action: "decline" });
   void app.get_order({ orderId: "own" }, { elicit } satisfies ToolCallOptions);
+  const run: Task<string> = await app.count_orders.start({}, { elicit });
+  const state = await app.count_orders.task(run.id).status().catch(error => { if (error instanceof TaskInterrupted) return undefined; throw error; });
+  if (state?.done) state.value.trim();
+  // @ts-expect-error A task that has not ended has no value.
+  if (state && !state.done) state.value;
+  // @ts-expect-error Only a function declared with task: true can be started.
+  void app.get_order.start({ orderId: "own" });
+  void app.get_order.watch({ orderId: "own" }, order => { order.total.toFixed(); }, { signal: new AbortController().signal });
+  // @ts-expect-error Only a function declared with app.fn.read can be watched.
+  void app.count_orders.watch({}, () => {});
+  for await (const { data } of await app.events.subscribe("order_placed", { store: "sf" })) data.sku.trim();
 }
 const call = await opened;
 // @ts-expect-error Until narrowed by its tool, the output is not known.

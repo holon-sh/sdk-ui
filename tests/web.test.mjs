@@ -27,9 +27,9 @@ async function serve(t, factory) {
 }
 
 // Serves the page's own app at /mcp on the page's origin: get_order and tools, each [config, handler], all in the
-// page's contract as a generated one would have them, and what register adds outside it. With origin, the app is
-// somewhere the page cannot reach.
-async function page(t, tools = {}, { register = () => {}, origin } = {}) {
+// page's contract as a generated one would have them, with the marks given, and what register adds outside it. With
+// origin, the app is somewhere the page cannot reach.
+async function page(t, tools = {}, { register = () => {}, origin, marks } = {}) {
   const served = { get_order: [{ description: "Read one order", inputSchema: order.input, outputSchema: order.output, annotations: { readOnlyHint: true } }, async ({ id }) => ({ content: [{ type: "text", text: id }], structuredContent: { total: id.length } })], ...tools };
   origin ??= await serve(t, () => {
     const server = new McpServer({ name: "checkout", version: "1" });
@@ -39,7 +39,7 @@ async function page(t, tools = {}, { register = () => {}, origin } = {}) {
   });
   globalThis.location = { origin };
   t.after(() => { delete globalThis.location; });
-  const contract = { tools: Object.keys(served).map(name => ({ name, inputSchema: { type: "object" }, ...(name === "get_order" && { outputSchema: z.toJSONSchema(order.output) }) })) };
+  const contract = { tools: Object.keys(served).map(name => ({ name, inputSchema: { type: "object" }, ...(name === "get_order" && { outputSchema: z.toJSONSchema(order.output) }) })), ...marks };
   return async options => {
     const connected = await connect({ identity, own: "checkout", contract, endpoint: "/mcp" }, options);
     t.after(() => connected.close());
@@ -194,6 +194,35 @@ test("a tool's question for a yes or no or for one text goes to the person once,
   delete globalThis.prompt;
   await assert.rejects(app.remove(), unanswered);
   await assert.rejects(app.purge(), unanswered);
+});
+
+test("starting a function as a task asks the person first, as calling it does, and the page can come back for the result", async t => {
+  const task = { taskId: "purge-1", createdAt: "2026-12-25T00:00:00Z", lastUpdatedAt: "2026-12-25T00:00:00Z", ttlMs: null };
+  const connect = await page(t, {
+    purge: [{}, async ({ mcpReq: { inputResponses } }) => !inputResponses ? inputRequired({ inputRequests: { answer: inputRequired.elicit({ message: "Purge the orders?" }) } })
+      : acceptedContent(inputResponses, "answer") ? { resultType: "task", status: "working", ...task }
+      : { isError: true, content: [{ type: "text", text: "Kept the orders." }] }],
+  }, {
+    marks: { tasks: { purge: true }, reads: { get_order: true } },
+    register: server => server.server.setRequestHandler("tasks/get", { params: z.object({ taskId: z.string() }) }, async ({ taskId }) =>
+      ({ ...task, taskId, status: "completed", result: { content: [{ type: "text", text: `${taskId} is done` }] } })),
+  });
+  const { app } = await connect();
+  t.after(() => { delete globalThis.confirm; });
+
+  globalThis.confirm = t.mock.fn(() => true);
+  const { id } = await app.purge.start();
+  assert.equal(id, "purge-1");
+  assert.equal((await app.purge.task(id).result()).content[0].text, "purge-1 is done");
+  assert.deepEqual(globalThis.confirm.mock.calls.map(call => call.arguments), [["Purge the orders?"]]);
+
+  globalThis.confirm = t.mock.fn(() => false);
+  await assert.rejects(app.purge.start(), { name: "ToolCallError", text: "Kept the orders." });
+  await assert.rejects(app.purge.start({}, { elicit: () => ({ action: "cancel" }) }), { text: "Kept the orders." });
+  assert.equal(globalThis.confirm.mock.callCount(), 1);
+
+  // Only what a function's marks say it can do is on it.
+  assert.deepEqual([typeof app.purge.watch, typeof app.get_order.start, typeof app.get_order.watch], ["undefined", "undefined", "function"]);
 });
 
 test("an agent's call to a page tool runs it with validated input and output and the agent's signal", async t => {
