@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { createMcpHandler, fromJsonSchema, inputRequired, McpServer } from "@modelcontextprotocol/server";
+import { acceptedContent, createMcpHandler, fromJsonSchema, inputRequired, McpServer } from "@modelcontextprotocol/server";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { z } from "zod";
 import { connect, ToolCallError } from "holon-ui/runtime";
@@ -157,7 +157,7 @@ test("an agent's call to an app tool returns its output, fails as the tool did, 
 
 test("a tool's yes-or-no question goes to the person once, unless the page answers it, and any other question is left to the page", async t => {
   const asking = question => [{}, async ({ mcpReq: { inputResponses } }) => inputResponses
-    ? { isError: inputResponses.answer.action !== "accept", content: [{ type: "text", text: inputResponses.answer.action }] }
+    ? { isError: !acceptedContent(inputResponses, "answer"), content: [{ type: "text", text: inputResponses.answer.action }] }
     : inputRequired({ inputRequests: { answer: question } })];
   const connect = await page(t, {
     remove: asking(inputRequired.elicit({ message: "Remove the order?", requestedSchema: { type: "object", properties: {} } })),

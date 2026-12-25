@@ -43,7 +43,7 @@ export const connect: Runtime = async ({ identity, own, contract, endpoint }, { 
 
 const dialog: ElicitHandler = params => {
   if (params.mode === "url" || Object.keys(params.requestedSchema?.properties ?? {}).length > 0 || typeof globalThis.confirm !== "function") return;
-  return { action: globalThis.confirm(params.message) ? "accept" : "decline" };
+  return globalThis.confirm(params.message) ? { action: "accept", content: {} } : { action: "decline" };
 };
 
 function asking(calls: RuntimeClient["tools"]): RuntimeClient["tools"] {
