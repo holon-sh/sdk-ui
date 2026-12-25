@@ -1,6 +1,6 @@
 import type { App, AppOptions } from "@modelcontextprotocol/ext-apps";
 import type { StandardSchemaV1, StandardSchemaWithJSON, ToolAnnotations } from "@modelcontextprotocol/client";
-import type { CallMetadata, CallOptions, EndpointBinding, Identity, Contract, RuntimeClient, ToolClient, ToolResult } from "holon-sh/runtime";
+import type { AppClient, CallMetadata, CallOptions, Contract, EndpointBinding, Identity, Server, SessionClient, ToolResult, Tools, Untyped } from "holon-sh/runtime";
 
 /** A tool the page declares. It runs in the browser and acts on what the person is looking at. S and O are its input and output schemas' types. */
 export interface PageTool<S = undefined, O = undefined> {
@@ -24,38 +24,41 @@ export interface ConnectOptions<S extends Record<string, unknown> = {}, O extend
   /** The app's binding on a web page, in place of the generated one; its endpoint resolves against the page's origin. Ignored in an MCP Apps host. */
   web?: EndpointBinding;
 }
-type Client = ToolClient<any, any, any, any, any, any>;
 /** The call options an MCP Apps host relays. */
 export type HostCallOptions = Pick<CallOptions, "signal" | "timeout">;
-/** What the client C can do through an MCP Apps host: call its tools with JSON arguments, and read its resources. */
-export type HostClient<C extends Client> = C extends ToolClient<infer I, infer O, infer R, any, any, any> ? {
-  readonly tools: { readonly [K in keyof C["tools"]]: ((...input: [...Parameters<C["tools"][K]["prepare"]>, options?: HostCallOptions]) => ReturnType<C["tools"][K]>) & Pick<C["tools"][K], "prepare"> };
-  readonly callTool: <K extends keyof I & string>(request: CallMetadata & { name: K; arguments: I[K] }, options?: HostCallOptions) => Promise<ToolResult<K extends keyof O ? O[K] : unknown>>;
-  readonly resources: { readonly [U in keyof R]: { readonly read: (options?: HostCallOptions) => Promise<R[U]> } };
-} : never;
-/** The tool call that opened a view: typed by its tool, or untyped when the host does not say which tool it was. */
-export type Opened<C extends Client> =
-  | { [K in keyof C["tools"] & string]: C["tools"][K] extends (input: infer I, ...rest: never[]) => Promise<infer O> ? { tool: K; input: NonNullable<I>; output: O } : never }[keyof C["tools"] & string]
+/** What the app of server S can do through an MCP Apps host: its tools take JSON arguments, and its resources can be read. */
+export type HostClient<S extends Server> = {
+  readonly [K in keyof Tools<S>]: ((...input: [...Parameters<Tools<S>[K]["prepare"]>, options?: HostCallOptions]) => ReturnType<Tools<S>[K]>) & Pick<Tools<S>[K], "prepare">;
+} & {
+  readonly tools: {
+    readonly call: <K extends keyof S["inputs"] & string>(request: CallMetadata & { name: K; arguments: S["inputs"][K] }, options?: HostCallOptions) => Promise<ToolResult<K extends keyof S["outputs"] ? S["outputs"][K] : unknown>>;
+    readonly prepare: SessionClient<S>["tools"]["prepare"];
+  };
+  readonly resources: { readonly [U in keyof S["resources"]]: { readonly read: (options?: HostCallOptions) => Promise<S["resources"][U]> } };
+};
+/** The tool call that opened a view: typed by its tool, or untyped when the host does not say which tool it was or the tool has no function on the client. */
+export type Opened<S extends Server> =
+  | { [K in keyof Tools<S>]: { tool: K; input: K extends keyof S["inputs"] ? S["inputs"][K] : never; output: Awaited<ReturnType<Tools<S>[K]>> } }[keyof Tools<S>]
   | { tool: undefined; input: Record<string, unknown>; output: unknown };
-/** A page, as a view in an MCP Apps host or as a web page, told apart by view. app is the client of the page's own app C. Only on a web page can app list the app's tools, upload Blobs, watch a resource or subscribe to events. There, a question from a tool called through app.tools goes to the person in the browser's confirm dialog if it takes a yes or no, or its prompt dialog if it takes one text, unless the call passes elicit. close() takes back the tools the page offered to an agent, and closes the view in a host, or app on a web page. */
-export type Page<C extends Client> =
+/** A page, as a view in an MCP Apps host or as a web page, told apart by view. app is the client of the page's own app, of server S. Only on a web page can app list the app's tools, upload Blobs, watch a resource or subscribe to events. There, a question from a tool called as app.<tool>() goes to the person in the browser's confirm dialog if it takes a yes or no, or its prompt dialog if it takes one text, unless the call passes elicit. close() takes back the tools the page offered to an agent, and closes the view in a host. */
+export type Page<S extends Server> =
   | {
-    readonly app: HostClient<C>;
+    readonly app: HostClient<S>;
     /** The connected ext-apps App, for host-only features. */
     readonly view: App;
     /** The tool call that opened the view, with the output its tool returns. */
-    readonly opened: Promise<Opened<C>>;
+    readonly opened: Promise<Opened<S>>;
     close(): Promise<void>;
   }
   | {
-    readonly app: C;
+    readonly app: AppClient<S>;
     /** Undefined on a web page. */
     readonly view: undefined;
     readonly opened: undefined;
     close(): Promise<void>;
   };
-/** connect, narrowed by the generated #holon-ui module to the client C of the project's own app. A page tool cannot take the name of one of the app's tools. */
-export type Connect<C extends Client> = <S extends Record<string, unknown> = {}, O extends Record<string, unknown> = {}>(options?: ConnectOptions<S, O> & { tools?: { [K in keyof C["tools"]]?: never } }) => Promise<Page<C>>;
+/** connect, narrowed by the generated #holon-ui module to the server S of the project's own app. A page tool cannot take the name of one of the app's tools. */
+export type Connect<S extends Server> = <I extends Record<string, unknown> = {}, O extends Record<string, unknown> = {}>(options?: ConnectOptions<I, O> & { tools?: { [K in keyof S["inputs"]]?: never } }) => Promise<Page<S>>;
 export interface OwnApp {
   identity: Identity;
   own: string;
@@ -63,7 +66,7 @@ export interface OwnApp {
   /** The app's MCP endpoint on the page's origin, such as "/mcp/checkout". */
   endpoint: string;
 }
-export type Runtime = <S extends Record<string, unknown> = {}, O extends Record<string, unknown> = {}>(app: OwnApp, options?: ConnectOptions<S, O>) => Promise<Page<RuntimeClient>>;
+export type Runtime = <S extends Record<string, unknown> = {}, O extends Record<string, unknown> = {}>(app: OwnApp, options?: ConnectOptions<S, O>) => Promise<Page<Untyped>>;
 
 export async function validate<T>(schema: StandardSchemaV1<unknown, T>, value: unknown, label: string): Promise<T> {
   const result = await schema["~standard"].validate(value);

@@ -70,12 +70,12 @@ test("a web page has no view or opening call, and binds its app at a relative or
   const here = await connect({ web: { endpoint: "/mcp", fetch: customFetch } });
   assert.equal(here.view, undefined);
   assert.equal(here.opened, undefined);
-  assert.deepEqual(await here.app.tools.get_order({ id: "abc" }), { total: 3 });
+  assert.deepEqual(await here.app.get_order({ id: "abc" }), { total: 3 });
   assert.notEqual(customFetch.mock.callCount(), 0);
   const { origin } = globalThis.location;
   globalThis.location = { origin: "http://127.0.0.1:9" };
   const elsewhere = await connect({ web: { endpoint: `${origin}/mcp` } });
-  assert.deepEqual(await elsewhere.app.tools.get_order({ id: "abcd" }), { total: 4 });
+  assert.deepEqual(await elsewhere.app.get_order({ id: "abcd" }), { total: 4 });
 });
 
 test("a web page offers its own tools and the app's model-visible tools to WebMCP until it closes", async t => {
@@ -171,41 +171,41 @@ test("a tool's question for a yes or no or for one text goes to the person once,
     link: asking(inputRequired.elicitUrl({ message: "Connect your account.", url: "https://checkout.example/connect" })),
   });
   const { registered, until } = modelContext(t);
-  const { app: { tools, callTool } } = await connect();
+  const { app } = await connect();
   await until("remove");
   t.after(() => { delete globalThis.confirm; delete globalThis.prompt; });
   const unanswered = thrown => thrown instanceof ToolCallError && thrown.result.resultType === "input_required";
 
   globalThis.confirm = t.mock.fn(message => message === "Remove the order?");
-  assert.equal((await tools.remove()).content[0].text, "accept");
-  await assert.rejects(tools.clear(), { name: "ToolCallError", text: "decline" });
+  assert.equal((await app.remove()).content[0].text, "accept");
+  await assert.rejects(app.clear(), { name: "ToolCallError", text: "decline" });
   assert.deepEqual(globalThis.confirm.mock.calls.map(call => call.arguments), [["Remove the order?"], ["Remove every order?"]]);
 
   const typed = ["purge", "L", null];
   globalThis.prompt = t.mock.fn(() => typed.shift());
-  assert.deepEqual((await tools.purge()).structuredContent, { action: "accept", content: { confirmation: "purge" } });
-  assert.deepEqual((await tools.ship()).structuredContent, { action: "accept", content: { size: "L" } });
-  await assert.rejects(tools.purge(), { name: "ToolCallError", text: "decline" });
+  assert.deepEqual((await app.purge()).structuredContent, { action: "accept", content: { confirmation: "purge" } });
+  assert.deepEqual((await app.ship()).structuredContent, { action: "accept", content: { size: "L" } });
+  await assert.rejects(app.purge(), { name: "ToolCallError", text: "decline" });
   assert.deepEqual(globalThis.prompt.mock.calls.map(call => call.arguments), [["Purge the orders?\nType purge to confirm"], ["Which size?"], ["Purge the orders?\nType purge to confirm"]]);
 
   globalThis.confirm = t.mock.fn(() => true);
   globalThis.prompt = t.mock.fn(() => "purge");
-  await assert.rejects(tools.remove({}, { elicit: () => ({ action: "cancel" }) }), { text: "cancel" });
-  await assert.rejects(tools.purge({}, { elicit: () => ({ action: "cancel" }) }), { text: "cancel" });
-  await assert.rejects(tools.gift(), unanswered);
-  await assert.rejects(tools.split(), unanswered);
-  await assert.rejects(tools.wrap(), unanswered);
-  await assert.rejects(tools.send(), unanswered);
-  await assert.rejects(tools.link(), unanswered);
+  await assert.rejects(app.remove({}, { elicit: () => ({ action: "cancel" }) }), { text: "cancel" });
+  await assert.rejects(app.purge({}, { elicit: () => ({ action: "cancel" }) }), { text: "cancel" });
+  await assert.rejects(app.gift(), unanswered);
+  await assert.rejects(app.split(), unanswered);
+  await assert.rejects(app.wrap(), unanswered);
+  await assert.rejects(app.send(), unanswered);
+  await assert.rejects(app.link(), unanswered);
   await assert.rejects(registered.get("remove").tool.execute({}, {}), unanswered);
-  assert.equal((await callTool({ name: "remove", arguments: {} })).resultType, "input_required");
+  assert.equal((await app.tools.call({ name: "remove", arguments: {} })).resultType, "input_required");
   assert.equal(globalThis.confirm.mock.callCount(), 0);
   assert.equal(globalThis.prompt.mock.callCount(), 0);
 
   delete globalThis.confirm;
   delete globalThis.prompt;
-  await assert.rejects(tools.remove(), unanswered);
-  await assert.rejects(tools.purge(), unanswered);
+  await assert.rejects(app.remove(), unanswered);
+  await assert.rejects(app.purge(), unanswered);
 });
 
 test("an agent's call to a page tool runs it with validated input and output and the agent's signal", async t => {

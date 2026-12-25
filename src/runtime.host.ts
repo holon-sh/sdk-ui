@@ -4,7 +4,7 @@
 // https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx#standard-mcp-messages
 import { App } from "@modelcontextprotocol/ext-apps";
 import type { BaseContext, CallToolResult, StandardSchemaV1 } from "@modelcontextprotocol/client";
-import { bindApps, ToolCallError, type RuntimeClient, type ToolSession } from "holon-sh/runtime";
+import { bindApps, ToolCallError, type ToolSession, type Untyped } from "holon-sh/runtime";
 import { validate, type AnyPageTool, type Opened, type Runtime } from "./page.js";
 
 export { bindApps, ToolCallError };
@@ -49,10 +49,10 @@ export const connect: Runtime = async ({ identity, own, contract }, { tools = {}
   // Replaying the delivered result through the app's own client gives exactly what calling the tool would have: the
   // same output validation and ToolCallError. When the host does not say which tool it was, the call comes as delivered.
   // https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx#host-context-in-mcpuiinitializeresult
-  const opened = delivered.then(async ({ input, result }): Promise<Opened<RuntimeClient>> => {
+  const opened = delivered.then(async ({ input, result }): Promise<Opened<Untyped>> => {
     const tool = view.getHostContext()?.toolInfo?.tool.name;
-    const replay = tool && bind({ ...session, callTool: async () => result }).tools[tool];
-    return replay ? { tool, input, output: await replay(input) } : { tool: undefined, input, output: result };
+    const replay = tool && (bind({ ...session, callTool: async () => result }) as object as Record<string, unknown>)[tool];
+    return typeof replay === "function" ? { tool, input, output: await replay(input) } as object as Opened<Untyped> : { tool: undefined, input, output: result };
   });
   // A page that never reads opened must not see an unhandled rejection.
   opened.catch(() => {});
