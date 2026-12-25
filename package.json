@@ -12,9 +12,6 @@
     "node": ">=22.19"
   },
   "sideEffects": false,
-  "publishConfig": {
-    "access": "public"
-  },
   "exports": {
     "./runtime": {
       "types": "./dist/runtime.web.d.ts",
