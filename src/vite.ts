@@ -1,7 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
 import TurndownService from "turndown";
 import type { Plugin } from "vite";
 
@@ -30,7 +29,7 @@ export function holon(): Plugin[] {
   let generated = "";
   let publicDir = "";
   const readServer = async (): Promise<ServerDetail | undefined> =>
-    existsSync(declaration) ? JSON.parse(readFileSync(declaration, "utf8")) : existsSync(generated) ? (await import(pathToFileURL(generated).href)).default : undefined;
+    existsSync(declaration) ? JSON.parse(readFileSync(declaration, "utf8")) : existsSync(generated) ? (await import(`data:text/javascript;base64,${readFileSync(generated, "base64")}`)).default : undefined;
   const isPublic = (name: string) => publicDir !== "" && existsSync(join(publicDir, name));
   return [{
     name: "holon:linked-data",
