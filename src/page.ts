@@ -40,7 +40,7 @@ export type HostClient<S extends Server> = {
 export type Opened<S extends Server> =
   | { [K in keyof Tools<S>]: { tool: K; input: K extends keyof S["inputs"] ? S["inputs"][K] : never; output: Awaited<ReturnType<Tools<S>[K]>> } }[keyof Tools<S>]
   | { tool: undefined; input: Record<string, unknown>; output: unknown };
-/** A page, as a view in an MCP Apps host or as a web page, told apart by view. app is the client of the page's own app, of server S. Only on a web page can app list the app's tools, upload Blobs, watch a resource or subscribe to events. There, a question from a tool called as app.<tool>() goes to the person in the browser's confirm dialog if it takes a yes or no, or its prompt dialog if it takes one text, unless the call passes elicit. close() takes back the tools the page offered to an agent, and closes the view in a host. */
+/** A page, as a view in an MCP Apps host or as a web page, told apart by view. app is the client of the page's own app, of server S. Only on a web page can app list the app's tools, upload Blobs, watch a resource or subscribe to events. There, a question from a tool called as app.<tool>() goes to the person in the browser's confirm dialog if it takes a yes or no, or its prompt dialog if it takes one text, unless the call passes elicit. close() takes back the tools the page offered to an agent, and closes the view in a host, or ends the calls to app on a web page. */
 export type Page<S extends Server> =
   | {
     readonly app: HostClient<S>;
