@@ -41,9 +41,9 @@ async function page(t, tools = {}, { register = () => {}, origin } = {}) {
   t.after(() => { delete globalThis.location; });
   const contract = { tools: Object.keys(served).map(name => ({ name, inputSchema: { type: "object" }, ...(name === "get_order" && { outputSchema: z.toJSONSchema(order.output) }) })) };
   return async options => {
-    const app = await connect({ identity, own: "checkout", contract, endpoint: "/mcp" }, options);
-    t.after(() => app.close());
-    return app;
+    const connected = await connect({ identity, own: "checkout", contract, endpoint: "/mcp" }, options);
+    t.after(() => connected.close());
+    return connected;
   };
 }
 
@@ -70,12 +70,12 @@ test("a web page has no view or opening call, and binds its app at a relative or
   const here = await connect({ web: { endpoint: "/mcp", fetch: customFetch } });
   assert.equal(here.view, undefined);
   assert.equal(here.opened, undefined);
-  assert.deepEqual(await here.tools.get_order({ id: "abc" }), { total: 3 });
+  assert.deepEqual(await here.app.tools.get_order({ id: "abc" }), { total: 3 });
   assert.notEqual(customFetch.mock.callCount(), 0);
   const { origin } = globalThis.location;
   globalThis.location = { origin: "http://127.0.0.1:9" };
   const elsewhere = await connect({ web: { endpoint: `${origin}/mcp` } });
-  assert.deepEqual(await elsewhere.tools.get_order({ id: "abcd" }), { total: 4 });
+  assert.deepEqual(await elsewhere.app.tools.get_order({ id: "abcd" }), { total: 4 });
 });
 
 test("a web page offers its own tools and the app's model-visible tools to WebMCP until it closes", async t => {
@@ -86,7 +86,7 @@ test("a web page offers its own tools and the app's model-visible tools to WebMC
     view_only: [{ description: "View only", _meta: { ui: { visibility: ["app"] } } }, empty],
   }, { register: server => server.registerTool("uncontracted", { description: "Added after the contract was generated" }, empty) });
   const { registered, until } = modelContext(t);
-  const app = await connect({ tools: {
+  const { close } = await connect({ tools: {
     select: { description: "Select shapes", inputSchema: z.object({ ids: z.array(z.string()) }), annotations: { title: "Select", openWorldHint: false }, execute: () => ({}) },
   } });
   // MCP's hints read with their own defaults, then translated: unannotated means consequential and untrusted. A tool
@@ -103,7 +103,7 @@ test("a web page offers its own tools and the app's model-visible tools to WebMC
   const fields = ({ title, description, inputSchema, outputSchema, annotations }) => ({ title, description, input: Object.keys(inputSchema?.properties ?? {}), output: Boolean(outputSchema), annotations });
   assert.deepEqual(Object.fromEntries([...registered].map(([name, { tool }]) => [name, fields(tool)])), offered);
 
-  await app.close();
+  await close();
   assert.ok([...registered.values()].every(({ options }) => options.signal.aborted));
 });
 
@@ -155,20 +155,25 @@ test("an agent's call to an app tool returns its output, fails as the tool did, 
   await assert.rejects(slow);
 });
 
-test("a tool's yes-or-no question goes to the person once, unless the page answers it, and any other question is left to the page", async t => {
+test("a tool's question for a yes or no or for one text goes to the person once, unless the page answers it, and any other question is left to the page", async t => {
   const asking = question => [{}, async ({ mcpReq: { inputResponses } }) => inputResponses
-    ? { isError: !acceptedContent(inputResponses, "answer"), content: [{ type: "text", text: inputResponses.answer.action }] }
+    ? { isError: !acceptedContent(inputResponses, "answer"), content: [{ type: "text", text: inputResponses.answer.action }], structuredContent: inputResponses.answer }
     : inputRequired({ inputRequests: { answer: question } })];
   const connect = await page(t, {
     remove: asking(inputRequired.elicit({ message: "Remove the order?", requestedSchema: { type: "object", properties: {} } })),
     clear: asking(inputRequired.elicit({ message: "Remove every order?" })),
+    purge: asking(inputRequired.elicit({ message: "Purge the orders?", requestedSchema: { type: "object", properties: { confirmation: { type: "string", title: "Type purge to confirm" } }, required: ["confirmation"] } })),
     ship: asking(inputRequired.elicit({ message: "Which size?", requestedSchema: z.object({ size: z.string() }) })),
+    gift: asking(inputRequired.elicit({ message: "Who is it for?", requestedSchema: z.object({ name: z.string(), note: z.string() }) })),
+    split: asking(inputRequired.elicit({ message: "How many parcels?", requestedSchema: z.object({ parcels: z.number() }) })),
+    wrap: asking(inputRequired.elicit({ message: "Which paper?", requestedSchema: { type: "object", properties: { paper: { type: "string", enum: ["plain", "striped"] } }, required: ["paper"] } })),
+    send: asking(inputRequired.elicit({ message: "How fast?", requestedSchema: { type: "object", properties: { speed: { type: "string", oneOf: [{ const: "air", title: "By air" }, { const: "sea", title: "By sea" }] } }, required: ["speed"] } })),
     link: asking(inputRequired.elicitUrl({ message: "Connect your account.", url: "https://checkout.example/connect" })),
   });
   const { registered, until } = modelContext(t);
-  const { tools, callTool } = await connect();
+  const { app: { tools, callTool } } = await connect();
   await until("remove");
-  t.after(() => { delete globalThis.confirm; });
+  t.after(() => { delete globalThis.confirm; delete globalThis.prompt; });
   const unanswered = thrown => thrown instanceof ToolCallError && thrown.result.resultType === "input_required";
 
   globalThis.confirm = t.mock.fn(message => message === "Remove the order?");
@@ -176,16 +181,31 @@ test("a tool's yes-or-no question goes to the person once, unless the page answe
   await assert.rejects(tools.clear(), { name: "ToolCallError", text: "decline" });
   assert.deepEqual(globalThis.confirm.mock.calls.map(call => call.arguments), [["Remove the order?"], ["Remove every order?"]]);
 
+  const typed = ["purge", "L", null];
+  globalThis.prompt = t.mock.fn(() => typed.shift());
+  assert.deepEqual((await tools.purge()).structuredContent, { action: "accept", content: { confirmation: "purge" } });
+  assert.deepEqual((await tools.ship()).structuredContent, { action: "accept", content: { size: "L" } });
+  await assert.rejects(tools.purge(), { name: "ToolCallError", text: "decline" });
+  assert.deepEqual(globalThis.prompt.mock.calls.map(call => call.arguments), [["Purge the orders?\nType purge to confirm"], ["Which size?"], ["Purge the orders?\nType purge to confirm"]]);
+
   globalThis.confirm = t.mock.fn(() => true);
+  globalThis.prompt = t.mock.fn(() => "purge");
   await assert.rejects(tools.remove({}, { elicit: () => ({ action: "cancel" }) }), { text: "cancel" });
-  await assert.rejects(tools.ship(), unanswered);
+  await assert.rejects(tools.purge({}, { elicit: () => ({ action: "cancel" }) }), { text: "cancel" });
+  await assert.rejects(tools.gift(), unanswered);
+  await assert.rejects(tools.split(), unanswered);
+  await assert.rejects(tools.wrap(), unanswered);
+  await assert.rejects(tools.send(), unanswered);
   await assert.rejects(tools.link(), unanswered);
   await assert.rejects(registered.get("remove").tool.execute({}, {}), unanswered);
   assert.equal((await callTool({ name: "remove", arguments: {} })).resultType, "input_required");
   assert.equal(globalThis.confirm.mock.callCount(), 0);
+  assert.equal(globalThis.prompt.mock.callCount(), 0);
 
   delete globalThis.confirm;
+  delete globalThis.prompt;
   await assert.rejects(tools.remove(), unanswered);
+  await assert.rejects(tools.purge(), unanswered);
 });
 
 test("an agent's call to a page tool runs it with validated input and output and the agent's signal", async t => {

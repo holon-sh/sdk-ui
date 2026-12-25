@@ -6,7 +6,7 @@ import { bindApps, ToolCallError, type ElicitHandler, type RuntimeClient, type T
 import { validate, type AnyPageTool, type Runtime } from "./page.js";
 
 export { bindApps, ToolCallError };
-export type { AuthProvider, CallMetadata, CallOptions, Contract, CreateOptions, EndpointBinding, Identity, Returned, RuntimeClient, ToolClient, ToolResult } from "holon-sh/runtime";
+export type { AuthProvider, CallMetadata, CallOptions, Contract, CreateOptions, ElicitHandler, EndpointBinding, Identity, Returned, RuntimeClient, ToolCallOptions, ToolClient, ToolResult } from "holon-sh/runtime";
 export type { Connect, ConnectOptions, HostCallOptions, HostClient, Opened, Page, PageTool } from "./page.js";
 type ModelContextTool = WebMCP.ModelContextTool;
 
@@ -39,12 +39,20 @@ export const connect: Runtime = async ({ identity, own, contract, endpoint }, { 
       error => signal.aborted || console.warn(`Could not list the tools of ${own} for WebMCP:`, error),
     );
   }
-  return Object.freeze({ ...client, tools: asking(client.tools), view: undefined, opened: undefined, close: async () => { lifetime.abort(); await client.close(); } });
+  return Object.freeze({ app: Object.freeze({ ...client, tools: asking(client.tools) }), view: undefined, opened: undefined, close: async () => { lifetime.abort(); await client.close(); } });
 };
 
 const dialog: ElicitHandler = params => {
-  if (params.mode === "url" || Object.keys(params.requestedSchema?.properties ?? {}).length > 0 || typeof globalThis.confirm !== "function") return;
-  return globalThis.confirm(params.message) ? { action: "accept", content: {} } : { action: "decline" };
+  if (params.mode === "url") return;
+  const [field, ...others] = Object.entries(params.requestedSchema?.properties ?? {});
+  if (!field) {
+    if (typeof globalThis.confirm !== "function") return;
+    return globalThis.confirm(params.message) ? { action: "accept", content: {} } : { action: "decline" };
+  }
+  const [name, schema] = field;
+  if (others.length > 0 || schema.type !== "string" || "enum" in schema || "oneOf" in schema || typeof globalThis.prompt !== "function") return;
+  const typed = globalThis.prompt(schema.title ? `${params.message}\n${schema.title}` : params.message);
+  return typed === null ? { action: "decline" } : { action: "accept", content: { [name]: typed } };
 };
 
 function asking(calls: RuntimeClient["tools"]): RuntimeClient["tools"] {
