@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // Serves an app's page from its project's own Vite development server on a platform that runs the app far from the
 // developer. The page and its HMR WebSocket share HOST:PORT under HOLON_PAGE_BASE, the path browsers load the page at.
-// The platform writes the source and then names what changed on the control socket, HOLON_PAGE_SOCKET.
-import { globSync, rmSync } from "node:fs";
+// The platform writes the source and then names what changed on the control socket, HOLON_PAGE_SOCKET. There it also asks
+// for what the app's MCP Apps view reads from ui://page?<query> through its host.
+import { globSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createControl } from "node:http";
 import { basename, posix, resolve } from "node:path";
 import { json } from "node:stream/consumers";
 import { gzip } from "node:zlib";
 import { createServer, type Connect, type Plugin } from "vite";
+import { view, viewDocument, type ViewEnvironment } from "./view.js";
 
 const { HOST: host, PORT: port, HOLON_PAGE_BASE: base, HOLON_PAGE_SOCKET: socket } = process.env;
 if (!host || !port || !base || !socket) throw new Error("holon-ui-dev needs the HOST, PORT, HOLON_PAGE_BASE and HOLON_PAGE_SOCKET that a platform sets; to serve the page yourself, run vite");
@@ -92,7 +94,7 @@ const server = await createServer({
   cacheDir: resolve("node_modules/_vite"),
   clearScreen: false,
   devtools: false,
-  plugins: [platform],
+  plugins: [platform, view],
 });
 
 // Vite retries the imports that named a missing file only when that file is added, so a new file has to be told from a changed one.
@@ -111,9 +113,15 @@ const change = ({ changed = [], removed = [] }: { changed?: string[]; removed?: 
 // Keeps an idle connection open, because closing one while the platform sends on it would lose the change.
 const control = createControl({ keepAliveTimeout: 0 }, async (request, response) => {
   try {
-    if (request.method === "POST" && request.url === "/changed") {
+    const { pathname, searchParams } = new URL(request.url!, "http://localhost");
+    if (request.method === "POST" && pathname === "/changed") {
       change(await json(request) as Parameters<typeof change>[0]);
       response.statusCode = 204;
+    } else if (request.method === "GET" && pathname === "/view") {
+      const environment = server.environments.mcp as ViewEnvironment;
+      const message = searchParams.get("send");
+      if (message !== null) environment.send(JSON.parse(message));
+      response.write(JSON.stringify(message === null ? await environment.view(searchParams.get("at") ?? "") : {}));
     } else response.statusCode = 404;
     response.end();
   } catch (error) {
@@ -128,6 +136,10 @@ process.once("SIGTERM", () => {
   control.close();
   void server.close().finally(() => process.exit());
 });
+
+// The app reads its view from here, and may do so once when it starts, so it has to be there first.
+mkdirSync("dist/mcp", { recursive: true });
+writeFileSync("dist/mcp/index.html", viewDocument);
 
 await server.listen();
 // A server that was killed leaves its socket file, which would refuse the next one.
