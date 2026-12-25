@@ -54,7 +54,7 @@ function fromHost(message: Message) {
     if (of === 0) {
       const reply = replies.get(own);
       replies.delete(own);
-      reply?.(message);
+      if (typeof reply === "function") reply(message);
     } else if (of === run) toPage({ ...message, id: own });
     return;
   }
