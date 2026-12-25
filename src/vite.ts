@@ -23,23 +23,26 @@ const player = `<!doctype html>
 <video src="./og.mp4" poster="./og.png" autoplay loop muted playsinline></video>
 `;
 
-/** Builds the page in ui/index.html twice in one vite build: the web page into dist/web, and into dist/mcp the MCP Apps view, one self-contained HTML file whose holon-ui calls its app through the host. A view that would need a file beside it fails the build. Both describe the app in JSON-LD from the server.json beside ui, unless the page carries its own. The web page also gets the link-preview tags it lacks when server.json has a websiteUrl and the public folder an og.png, with an og.mp4 beside it played in the preview, and an index.md for readers of Markdown, unless the public folder has one. */
+/** Builds the page in ui/index.html twice in one vite build: the web page into dist/web, and into dist/mcp the MCP Apps view, one self-contained HTML file whose holon-ui calls its app through the host. A view that would need a file beside it fails the build. Both describe the app in JSON-LD from the server.json beside ui, or without one from the identity its code declares, unless the page carries its own. The web page also gets the link-preview tags it lacks when server.json has a websiteUrl and the public folder an og.png, with an og.mp4 beside it played in the preview, and an index.md for readers of Markdown, unless the public folder has one. */
 export function holon(): Plugin[] {
   let declaration = "";
+  let generated = "";
   let publicDir = "";
-  const readServer = (): ServerDetail | undefined => (existsSync(declaration) ? JSON.parse(readFileSync(declaration, "utf8")) : undefined);
+  const readServer = async (): Promise<ServerDetail | undefined> =>
+    existsSync(declaration) ? JSON.parse(readFileSync(declaration, "utf8")) : existsSync(generated) ? (await import(`data:text/javascript;base64,${readFileSync(generated, "base64")}`)).default : undefined;
   const isPublic = (name: string) => publicDir !== "" && existsSync(join(publicDir, name));
   return [{
     name: "holon:linked-data",
     configResolved(config) {
       declaration = join(dirname(config.root), "server.json");
+      generated = join(dirname(config.root), "generated/holon-ui/server.mjs");
       publicDir = config.publicDir;
     },
     // Puts in each page a JSON-LD data block (https://www.w3.org/TR/json-ld11/#embedding-json-ld-in-html-documents)
     // mapping server.json to a schema.org WebApplication (https://schema.org/WebApplication), unless the page has one.
     // Escaping "<" keeps the text free of "<!--" and "</script" (https://html.spec.whatwg.org/multipage/scripting.html#restrictions-for-contents-of-script-elements).
-    transformIndexHtml(html) {
-      const server = readServer();
+    async transformIndexHtml(html) {
+      const server = await readServer();
       if (!server || /<script\b[^>]*\stype\s*=\s*["']?application\/ld\+json\b/i.test(html)) return [];
       const { name, title, description, version, websiteUrl, icons, repository } = server;
       const children = JSON.stringify({
@@ -60,12 +63,12 @@ export function holon(): Plugin[] {
     applyToEnvironment: ({ name }) => name === "client",
     generateBundle: {
       order: "post",
-      handler(_, bundle) {
+      async handler(_, bundle) {
         const page = bundle["index.html"];
         if (page?.type !== "asset" || typeof page.source !== "string") return;
         const publish = (fileName: string, source: string) => isPublic(fileName) || fileName in bundle || this.emitFile({ type: "asset", fileName, source });
         const document = domino.createDocument(page.source);
-        const server = readServer();
+        const server = await readServer();
         const title = server?.title || document.title || server?.name;
 
         if (server?.websiteUrl && isPublic("og.png")) {
