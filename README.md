@@ -87,9 +87,79 @@ If they cancel or type anything else, the call fails and the function does nothi
 await app.remove({ sku: "mug" }, { elicit: async ({ message }) => ({ action: (await showDialog(message)) ? "accept" : "decline" }) });
 ```
 
-When `confirm` asks the person to type some text, `elicit` answers with `content: { confirmation: text }`.
+When `confirm` asks the person to type some text, `elicit` answers with `content: { confirmation: text }`. Starting a function as a task asks in the same way, before the task starts.
 
 Inside a host, the page can't answer. The host asks the person if it can, and otherwise the call fails.
+
+## Work that outlives the page
+
+A function declared with `task: true` can be started as a task. The page gets the task's id right away, and the work goes on if the person leaves:
+
+```ts
+const { app, view } = await connect();
+
+if (!view) {
+  const run = await app.exportOrders.start({ store: "sf" });
+  localStorage.setItem("export", run.id);
+  show(await run.result());
+}
+```
+
+With the id, the same person can come back for the result, for an hour after the work ends:
+
+```ts
+if (!view) {
+  const run = app.exportOrders.task(localStorage.getItem("export")!);
+  const state = await run.status(); // asks once, without waiting
+  if (state.done) show(state.value);
+  else showProgress(state.message);
+
+  await run.cancel(); // asks the work to stop
+}
+```
+
+`app.exportOrders({ store: "sf" })` still works, and stops when the page goes away. A function without `task: true` has no `start`:
+
+```ts
+await app.placeOrder.start({ store: "sf", sku: "mug" });
+// error TS2339: Property 'start' does not exist on type '...'.
+```
+
+`result()` and `status()` throw a `ToolCallError` when the function failed, and an error of their own when the task ended without an answer:
+
+```ts
+import { TaskCancelled, TaskGone, TaskInterrupted } from "holon-ui/runtime";
+
+try {
+  show(await run.result());
+} catch (error) {
+  if (error instanceof TaskInterrupted) offerRetry(); // a crash or a deploy cut it, or it ran for too long
+  else if (error instanceof TaskCancelled || error instanceof TaskGone) localStorage.removeItem("export");
+  else throw error;
+}
+```
+
+Tasks, `watch` and events are for web pages. A host relays only plain calls, so inside one `app` has none of the three, and the types make you check `view` first.
+
+## Answers that stay current
+
+A function declared with `app.fn.read` has `watch`. It calls back with the answer, and again each time the answer changes, until its signal aborts:
+
+```ts
+if (view) render(await app.orders({ store: "sf" }));
+else await app.orders.watch({ store: "sf" }, render, { signal });
+```
+
+## Events
+
+A read that is declared as an event source can be subscribed to. The page gets each new row once:
+
+```ts
+if (!view) {
+  const placed = await app.events.subscribe("orderPlaced", { store: "sf" }, { signal });
+  for await (const { data: order } of placed) notify(`New order: ${order.sku}`);
+}
+```
 
 ## The call that opened a view
 

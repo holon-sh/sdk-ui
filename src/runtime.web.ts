@@ -5,8 +5,8 @@ import { getDisplayName, type Tool, type ToolAnnotations } from "@modelcontextpr
 import { bindApps, ToolCallError, type AppClient, type ElicitHandler, type ToolCallOptions, type Untyped } from "holon-sh/runtime";
 import { validate, type AnyPageTool, type Runtime } from "./page.js";
 
-export { bindApps, ToolCallError };
-export type { AppClient, AuthProvider, CallMetadata, CallOptions, Contract, CreateOptions, ElicitHandler, EndpointBinding, Identity, Returned, Server, ToolCallOptions, ToolResult, Tools, Untyped } from "holon-sh/runtime";
+export { bindApps, NotATask, TaskCancelled, TaskGone, TaskInterrupted, TaskLimitError, TaskTimedOut, ToolCallError } from "holon-sh/runtime";
+export type { AppClient, AuthProvider, CallMetadata, CallOptions, Contract, CreateOptions, ElicitHandler, EndpointBinding, Identity, Returned, Server, Task, TaskStatus, ToolCallOptions, ToolResult, Tools, Untyped } from "holon-sh/runtime";
 export type { Connect, ConnectOptions, HostCallOptions, HostClient, Opened, Page, PageTool } from "./page.js";
 type ModelContextTool = WebMCP.ModelContextTool;
 
@@ -55,9 +55,13 @@ const dialog: ElicitHandler = params => {
   return typed === null ? { action: "decline" } : { action: "accept", content: { [name]: typed } };
 };
 
+type Ask = (input?: Record<string, unknown>, options?: ToolCallOptions) => unknown;
+const ask = (run: Ask): Ask => (input, options) => run(input, { ...options, elicit: options?.elicit ?? dialog });
+
+// A function asks before it runs, whether it is called or started as a task.
 function asking(client: AppClient<Untyped>): AppClient<Untyped> {
   const asks = Object.entries(client as object).map(([name, call]) => [name, typeof call !== "function" ? call
-    : Object.assign((input?: Record<string, unknown>, options?: ToolCallOptions) => call(input, { ...options, elicit: options?.elicit ?? dialog }), call)]);
+    : Object.assign(ask(call), call, call.start && { start: ask(call.start) })]);
   return Object.freeze(Object.assign(Object.create(null), Object.fromEntries(asks)));
 }
 
