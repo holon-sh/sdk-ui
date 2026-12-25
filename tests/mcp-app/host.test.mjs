@@ -94,20 +94,44 @@ test("an opening call that fails is no unhandled rejection when the page ignores
   await new Promise(resolve => setImmediate(resolve));
 });
 
-test("a view reports its size to the host unless the page turns that off", async t => {
-  // A frame 640px wide around content 480px tall, as a browser measures them.
+test("a view reports its size to the host until it closes, unless the page turns that off", async t => {
+  // A frame 640px wide around content 480px tall, as a browser measures them. When the content changes height, a
+  // browser tells each observer watching the document, and it runs what was requested for the next frame as it draws.
+  let height = 480;
+  const observers = new Set();
+  const requested = [];
   const browser = {
     window: { innerWidth: 640 },
-    document: { documentElement: { style: { height: "" }, getBoundingClientRect: () => ({ height: 480 }) }, body: {} },
-    requestAnimationFrame: callback => callback(),
-    ResizeObserver: class { observe() {} disconnect() {} },
+    document: { documentElement: { style: { height: "" }, getBoundingClientRect: () => ({ height }) }, body: {} },
+    requestAnimationFrame: callback => requested.push(callback),
+    ResizeObserver: class {
+      constructor(changed) { this.changed = changed; }
+      observe() { observers.add(this); }
+      disconnect() { observers.delete(this); }
+    },
+  };
+  const resize = to => { height = to; for (const observer of observers) observer.changed(); };
+  const draw = async () => {
+    for (const callback of requested.splice(0)) callback();
+    // Let the host receive what the views sent, and node:test report an unhandled rejection.
+    await new Promise(resolve => setImmediate(resolve));
   };
   Object.assign(globalThis, browser);
   t.after(() => { for (const name of Object.keys(browser)) delete globalThis[name]; });
-  const { sizes } = await view(t, { viewOptions: {} });
+  const { app, sizes } = await view(t, { viewOptions: {} });
   const { sizes: unreported } = await view(t, { viewOptions: { autoResize: false } });
-  // Let the host receive what the views sent.
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(sizes, [{ width: 640, height: 480 }]);
+  await draw();
+  resize(600);
+  await draw();
+  const reported = [{ width: 640, height: 480 }, { width: 640, height: 600 }];
+  assert.deepEqual(sizes, reported);
+  // The page closes between a change and the frame that would report it, and the content changes again afterwards.
+  resize(720);
+  await app.close();
+  await draw();
+  assert.equal(observers.size, 0, "a closed view still watches the document");
+  resize(840);
+  await draw();
+  assert.deepEqual(sizes, reported);
   assert.deepEqual(unreported, []);
 });
