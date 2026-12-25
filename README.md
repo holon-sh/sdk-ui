@@ -21,23 +21,14 @@ This creates an MCP server with a `greet` tool and a page in `ui/main.ts`.
 
 ## Calling your server from the page
 
-The server declares the tool's input and output:
+The server declares a function:
 
 ```ts
-server.registerTool(
-  "greet",
-  {
-    inputSchema: z.strictObject({ name: z.string() }),
-    outputSchema: z.strictObject({ result: z.string() }),
-  },
-  ({ name }) => {
-    const output = { result: `Hello, ${name}!` };
-    return { content: [{ type: "text", text: output.result }], structuredContent: output };
-  },
-);
+/** Greet someone by name. */
+export const greet = app.fn.read(({ name }: { name: string }): string => `Hello, ${name}!`, { page: true });
 ```
 
-The page connects and calls it. `holon types check` checks those calls against the server's tools, so a wrong tool name, argument, or result type fails the check:
+The page connects and calls it, and gets what the function returned. `holon types check` checks those calls against the server's tools, so a wrong tool name, argument, or result type fails the check:
 
 ```sh
 npx holon types check
@@ -48,7 +39,8 @@ import { connect } from "#holon-ui";
 
 const app = await connect();
 
-const { result } = await app.tools.greet({ name: "Ada" });
+const greeting = await app.tools.greet({ name: "Ada" }); // Hello, Ada!
+const { content } = await app.callTool({ name: "greet", arguments: { name: "Ada" } }); // the whole MCP result
 
 await app.tools.great({ name: "Ada" });
 // error TS2551: Property 'great' does not exist on type '{ ... }'. Did you mean 'greet'?
@@ -56,7 +48,7 @@ await app.tools.great({ name: "Ada" });
 await app.tools.greet({ name: 42 });
 // error TS2322: Type 'number' is not assignable to type 'string'.
 
-result.toFixed();
+greeting.toFixed();
 // error TS2551: Property 'toFixed' does not exist on type 'string'. Did you mean 'fixed'?
 ```
 
@@ -104,7 +96,7 @@ Inside an MCP Apps host, a page opens because a tool ran. `app.opened` is that t
 
 ```ts
 const opened = await app.opened;
-if (opened?.tool === "greet") greeting.value = opened.output.result;
+if (opened?.tool === "greet") greeting.value = opened.output;
 ```
 
 Features that only exist inside a host are on `app.view`:
