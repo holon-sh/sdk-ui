@@ -94,6 +94,8 @@ If they cancel, the call fails and the function does nothing. To ask in a dialog
 await app.tools.remove({ sku: "mug" }, { elicit: async ({ message }) => ({ action: (await showDialog(message)) ? "accept" : "decline" }) });
 ```
 
+The browser's dialog can't take text, so when `confirm` asks the person to type some, the call fails unless `elicit` answers with `content: { confirmation: text }`.
+
 Inside a host, the page can't answer. The host asks the person if it can, and otherwise the call fails.
 
 ## The call that opened a view
