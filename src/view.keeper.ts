@@ -21,9 +21,12 @@ const toPage = (message: Message) => frame?.contentWindow?.postMessage({ ...mess
 // number, so to the host a request's id is the run beside the id it has in the run.
 let run = 0;
 const idOf = (id: unknown, of = run) => JSON.stringify([of, id]);
-const replies: ((reply: Message) => void)[] = [];
+let asked = 0;
+// What takes the host's reply to each of the view's own requests, until it has come.
+const replies = new Map<unknown, (reply: Message) => void>();
 const ask = (method: string, params: object) => new Promise<any>((resolve, reject) => {
-  const own = replies.push(({ result, error }) => (error ? reject(new Error(error.message)) : resolve(result))) - 1;
+  const own = asked++;
+  replies.set(own, ({ result, error }) => (error ? reject(new Error(error.message)) : resolve(result)));
   toHost({ id: idOf(own, 0), method, params });
 });
 const read = (query: string) => ask("resources/read", { uri: `ui://page?${query}` });
@@ -48,8 +51,11 @@ function fromHost(message: Message) {
   const { id, method, params } = message;
   if (method === undefined) {
     const [of, own] = JSON.parse(String(id));
-    if (of === 0) replies[own]!(message);
-    else if (of === run) toPage({ ...message, id: own });
+    if (of === 0) {
+      const reply = replies.get(own);
+      replies.delete(own);
+      reply?.(message);
+    } else if (of === run) toPage({ ...message, id: own });
     return;
   }
   if (id !== undefined) {
