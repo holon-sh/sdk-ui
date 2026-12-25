@@ -12,14 +12,13 @@ type ModelContextTool = WebMCP.ModelContextTool;
 
 /** Bind the page to its own app on the surface its build chose, and offer every tool to whichever agent is present. Most pages call the generated connect from #holon-ui. */
 export const connect: Runtime = async ({ identity, own, contract, endpoint }, { tools = {}, web = { endpoint } } = {}) => {
+  const client = bindApps(identity, { [own]: contract }, { [own]: { ...web, endpoint: new URL(web.endpoint, location.origin) } })[own];
   const lifetime = new AbortController();
-  const { signal } = lifetime;
-  const send: typeof fetch = (input, init) => (web.fetch ?? fetch)(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal });
-  const client = bindApps(identity, { [own]: contract }, { [own]: { ...web, endpoint: new URL(web.endpoint, location.origin), fetch: send } })[own];
   const context = globalThis.document?.modelContext;
   // Offering tools is secondary to the page working: the page does not wait for it, and a failure is only reported.
   // Aborting the lifetime unregisters every tool. https://webmachinelearning.github.io/webmcp/#dom-modelcontext-registertool
   if (context) {
+    const { signal } = lifetime;
     const register = (tool: ModelContextTool) => context.registerTool(tool, { signal }).catch(error => console.warn(`WebMCP did not accept the tool ${tool.name}:`, error));
     for (const [name, tool] of Object.entries<AnyPageTool>(tools)) void register(pageTool(name, tool));
     void client.tools.list({ signal }).then(

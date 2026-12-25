@@ -107,17 +107,6 @@ test("a web page offers its own tools and the app's model-visible tools to WebMC
   assert.ok([...registered.values()].every(({ options }) => options.signal.aborted));
 });
 
-test("closing a web page ends its unfinished calls", async t => {
-  const started = Promise.withResolvers();
-  const connect = await page(t, { wait: [{ description: "Wait" }, () => { started.resolve(); return new Promise(() => {}); }] });
-  const { app, close } = await connect();
-  const waiting = assert.rejects(app.wait());
-  await started.promise;
-  await close();
-  await waiting;
-  await assert.rejects(app.get_order({ id: "abc" }));
-});
-
 test("an agent is not shown file arguments, which it cannot write", async t => {
   const file = { type: "object", "x-mcp-file": {}, properties: { id: { type: "string" } }, required: ["id"] };
   const text = { type: "string" };
