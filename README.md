@@ -123,6 +123,8 @@ export default defineConfig({ plugins: [holon()] });
 
 Under `holon dev` the page isn't built. Your project's own Vite serves it at the session's URL, with your `vite.config.ts` as it is, so a save shows up in the open page as it does when you run `vite` on your machine. With `@vitejs/plugin-react`, components keep their state.
 
+A view that is open in an MCP Apps host updates the same way. It gets each change through the host, so it needs no network access and works under the host's default content security policy. When the page has to start over, it gets the tool call that opened it again, and source that doesn't build shows its error over the last page that did.
+
 ## Community
 
 Ask questions and share what you're building on the [Holon Discord](https://discord.gg/jXExyBdy).

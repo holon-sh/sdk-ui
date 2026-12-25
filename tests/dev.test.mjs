@@ -56,6 +56,13 @@ async function start(project, base = "/shop/") {
       const [response] = await once(sent, "response");
       assert.equal(response.statusCode, 204, await text(response));
     },
+    // Reads ui://page?<query> as a platform does for the development view.
+    async view(query) {
+      const [response] = await once(request({ socketPath, path: `/view?${query}` }).end(), "response");
+      const body = await text(response);
+      assert.equal(response.statusCode, 200, body);
+      return JSON.parse(body);
+    },
     // Opens the page's HMR WebSocket as a browser does, and returns the messages it gets.
     async hot() {
       const messages = [];
@@ -248,4 +255,176 @@ test("SIGTERM ends the server cleanly and removes its socket, and a socket left 
   child.kill("SIGTERM");
   assert.deepEqual(await once(child, "exit"), [0, null]);
   assert.ok(!existsSync(socketPath));
+});
+
+const viewDocument = project => readFileSync(join(project, "dist/mcp/index.html"), "utf8");
+const moduleOf = ({ modules }, name) => modules.find(({ url }) => url.endsWith(name));
+
+test("the development view is there before the app starts, the same for every app and every revision of its page", async () => {
+  const project = createProject();
+  const { changed } = await start(project);
+  const document = viewDocument(project);
+  assert.match(document, /^<!doctype html>/);
+  assert.doesNotMatch(document, /Checkout/);
+  writeFileSync(join(project, "ui/index.html"), "<title>Orders</title>");
+  await changed({ changed: ["ui/index.html"] });
+  assert.equal(viewDocument(project), document);
+
+  const other = createProject();
+  writeFileSync(join(other, "ui/index.html"), "<title>Orders</title>");
+  await start(other, "/");
+  assert.equal(viewDocument(other), document);
+});
+
+test("a view first reads the page with every module it runs, which call the app through the host", async () => {
+  const { view } = await start(createProject());
+  const { at, page, modules, payloads, error } = await view("at=");
+  assert.equal(error, undefined);
+  assert.deepEqual(payloads, []);
+  assert.match(at, /./);
+  assert.match(page.html, /<title>Checkout<\/title>[^]*<output id="total">/);
+  assert.doesNotMatch(page.html, /src=/);
+  assert.ok(page.entries.includes("/main.js"));
+  assert.ok(moduleOf({ modules }, "/runtime.host.js"));
+  assert.equal(moduleOf({ modules }, "/runtime.web.js"), undefined);
+  assert.match(moduleOf({ modules }, "/format.js").code, /Total due/, "a dynamic import comes along");
+  assert.match(moduleOf({ modules }, "/styles.css").code, /url\(\\?"?data:application\/octet-stream;base64,A{100}/, "a host lets the view load no file");
+  assert.ok(modules.length < 25, `${modules.length} modules: holon-ui's dependencies come bundled`);
+});
+
+test("a view waits for a change, and gets Vite's update with the module that changed", async () => {
+  const project = createProject();
+  const { view, changed } = await start(project);
+  const first = await view("at=");
+  const next = view(`at=${first.at}`);
+  assert.equal(await Promise.race([next, sleep(500, "waits")]), "waits");
+  writeFileSync(join(project, "ui/styles.css"), "output { color: rebeccapurple; }");
+  await changed({ changed: ["ui/styles.css"] });
+  const { at, page, modules, payloads } = await next;
+  assert.equal(page, undefined);
+  assert.equal(updates(payloads)[0]?.path, "/styles.css");
+  assert.deepEqual(modules.filter(({ code }) => code !== undefined).map(({ url }) => url), ["/styles.css"]);
+  assert.match(modules.find(({ code }) => code).code, /rebeccapurple/);
+});
+
+test("a module that accepts its update runs again with those between it and the change", async () => {
+  const project = createProject();
+  writeFileSync(join(project, "ui/format.js"), 'export { format } from "./words.js";\nimport.meta.hot?.accept();');
+  writeFileSync(join(project, "ui/words.js"), "export const format = String;");
+  const { view, changed } = await start(project);
+  const { at } = await view("at=");
+  writeFileSync(join(project, "ui/words.js"), "export const format = Number;");
+  await changed({ changed: ["ui/words.js"] });
+  const { page, modules, payloads } = await view(`at=${at}`);
+  assert.equal(page, undefined);
+  assert.equal(updates(payloads)[0]?.acceptedPath, "/format.js");
+  assert.match(moduleOf({ modules }, "/words.js").code, /Number/);
+  assert.ok(moduleOf({ modules }, "/format.js"));
+});
+
+test("a change that no module accepts starts the page over, with the modules that a view already has", async () => {
+  const project = createProject();
+  const { view, changed } = await start(project);
+  const first = await view("at=");
+  writeFileSync(join(project, "ui/main.js"), `${readFileSync(join(project, "ui/main.js"), "utf8")}\nself.changed = true;`);
+  await changed({ changed: ["ui/main.js"] });
+  const second = await view(`at=${first.at}`);
+  assert.match(second.page.html, /<title>Checkout<\/title>/);
+  assert.deepEqual(second.modules.filter(({ code }) => code !== undefined).map(({ url }) => url), ["/main.js"]);
+
+  writeFileSync(join(project, "ui/index.html"), readFileSync(join(project, "ui/index.html"), "utf8").replace("Checkout", "Orders"));
+  await changed({ changed: ["ui/index.html"] });
+  const third = await view(`at=${second.at}`);
+  assert.match(third.page.html, /<title>Orders<\/title>/);
+
+  // A view that was asleep all along gets both changes at once.
+  const late = await view(`at=${first.at}`);
+  assert.equal(late.at, third.at);
+  assert.match(late.page.html, /<title>Orders<\/title>/);
+  assert.match(moduleOf(late, "/main.js").code, /self\.changed/);
+});
+
+test("a view shows why the source does not load, keeps the page that did, and gets the update once it loads again", async () => {
+  const project = createProject();
+  const { view, changed } = await start(project);
+  const { at } = await view("at=");
+  writeFileSync(join(project, "ui/styles.css"), "output { background: url('./texture.bin');");
+  await changed({ changed: ["ui/styles.css"] });
+  const broken = await view(`at=${at}`);
+  assert.match(broken.error, /styles\.css/);
+  assert.equal(broken.page, undefined);
+  const opened = await view("at=");
+  assert.match(opened.page.html, /<title>Checkout<\/title>/);
+  assert.match(opened.error, /styles\.css/);
+
+  writeFileSync(join(project, "ui/styles.css"), "output { color: rebeccapurple; }");
+  await changed({ changed: ["ui/styles.css"] });
+  const fixed = await view(`at=${broken.at}`);
+  assert.equal(fixed.error, undefined);
+  assert.equal(fixed.page, undefined);
+  assert.equal(updates(fixed.payloads)[0]?.path, "/styles.css");
+  assert.match(moduleOf(fixed, "/styles.css").code, /rebeccapurple/);
+});
+
+test("a view that opens on source that never loaded gets the page with the fix", async () => {
+  const project = createProject();
+  writeFileSync(join(project, "ui/main.js"), 'import "./tax.ts";');
+  writeFileSync(join(project, "ui/tax.ts"), "export const = 0.2;");
+  const { view, changed } = await start(project);
+  const { at, page, error } = await view("at=");
+  assert.equal(page, undefined);
+  assert.match(error, /tax\.ts/);
+  writeFileSync(join(project, "ui/tax.ts"), "export const rate: number = 0.2;");
+  await changed({ changed: ["ui/tax.ts"] });
+  const fixed = await view(`at=${at}`);
+  assert.equal(fixed.error, undefined);
+  assert.match(fixed.page.html, /<title>Checkout<\/title>/);
+  assert.match(moduleOf(fixed, "/tax.ts").code, /rate/);
+});
+
+test("a view outlives a restart of Vite and of the page server", async () => {
+  const project = createProject();
+  const server = await start(project);
+  const { at } = await server.view("at=");
+  const held = server.view(`at=${at}`);
+  writeFileSync(join(project, "vite.config.ts"), `import { defineConfig } from "vite";
+import { holon } from "holon-ui/vite";
+export default defineConfig({ plugins: [holon(), { name: "stage", transformIndexHtml: () => [{ tag: "meta", attrs: { name: "stage", content: "restarted" } }] }] });`);
+  await server.changed({ changed: ["vite.config.ts"] });
+  const woken = await Promise.race([held, sleep(10_000, undefined, { ref: false })]);
+  assert.ok(woken, "a restart ends the wait, because the view waits for a server that is gone");
+  const restarted = await server.view(`at=${woken.at}`);
+  assert.match(restarted.page.html, /restarted/);
+  assert.ok(moduleOf(restarted, "/main.js").code);
+
+  server.child.kill("SIGKILL");
+  await once(server.child, "exit");
+  const again = await start(project);
+  const recovered = await again.view(`at=${restarted.at}`);
+  assert.match(recovered.page.html, /restarted/);
+  assert.ok(moduleOf(recovered, "/main.js").code);
+});
+
+test("what a page sends on import.meta.hot reaches Vite's plugins, and gets a view no other file of the project", async () => {
+  const project = createProject();
+  writeFileSync(join(project, "server.py"), "token = 'secret'");
+  writeFileSync(join(project, "vite.config.ts"), `import { defineConfig } from "vite";
+import { holon } from "holon-ui/vite";
+export default defineConfig({ plugins: [holon(), { name: "till", configureServer: ({ environments }) => environments.mcp.hot.on("till:count", (coins, client) => client.send("till:counted", coins.length)) }] });`);
+  const { view, changed } = await start(project);
+  const { at } = await view("at=");
+  const send = payload => view(`send=${encodeURIComponent(JSON.stringify(payload))}`);
+  // What Vite's module runner sends to load a module, where its messages go straight to the server.
+  await send({ type: "custom", event: "vite:invoke", data: { id: "send:1", name: "fetchModule", data: [`/@fs${project}/server.py?raw`] } });
+  await send({ type: "custom", event: "till:count", data: ["penny", "dime"] });
+  const { payloads } = await view(`at=${at}`);
+  assert.deepEqual(payloads, [{ type: "custom", event: "till:counted", data: 2 }]);
+  writeFileSync(join(project, "ui/styles.css"), "output { color: rebeccapurple; }");
+  await changed({ changed: ["ui/styles.css"] });
+  const all = await eventually(async () => {
+    const update = await view(`at=${at}`);
+    assert.notEqual(updates(update.payloads).length, 0);
+    return update;
+  });
+  assert.doesNotMatch(JSON.stringify(all), /secret/);
 });
