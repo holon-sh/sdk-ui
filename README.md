@@ -39,7 +39,8 @@ import { connect } from "#holon-ui";
 
 const app = await connect();
 
-const greeting = await app.tools.greet({ name: "Ada" });
+const greeting = await app.tools.greet({ name: "Ada" }); // Hello, Ada!
+const { content } = await app.callTool({ name: "greet", arguments: { name: "Ada" } }); // the whole MCP result
 
 await app.tools.great({ name: "Ada" });
 // error TS2551: Property 'great' does not exist on type '{ ... }'. Did you mean 'greet'?
