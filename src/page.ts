@@ -1,6 +1,6 @@
 import type { App, AppOptions } from "@modelcontextprotocol/ext-apps";
 import type { StandardSchemaV1, StandardSchemaWithJSON, ToolAnnotations } from "@modelcontextprotocol/client";
-import type { AppClient, CallMetadata, CallOptions, Contract, EndpointBinding, Identity, Server, SessionClient, ToolResult, Tools, Untyped } from "holon-sh/runtime";
+import type { AppClient, AsData, CallMetadata, CallOptions, Contract, EndpointBinding, Identity, Server, SessionClient, ToolResult, Tools, Untyped } from "holon-sh/runtime";
 
 /** A tool the page declares. It runs in the browser and acts on what the person is looking at. S and O are its input and output schemas' types. */
 export interface PageTool<S = undefined, O = undefined> {
@@ -31,14 +31,14 @@ export type HostClient<S extends Server> = {
   readonly [K in keyof Tools<S>]: ((...input: [...Parameters<Tools<S>[K]["prepare"]>, options?: HostCallOptions]) => ReturnType<Tools<S>[K]>) & Pick<Tools<S>[K], "prepare">;
 } & {
   readonly tools: {
-    readonly call: <K extends keyof S["inputs"] & string>(request: CallMetadata & { name: K; arguments: S["inputs"][K] }, options?: HostCallOptions) => Promise<ToolResult<K extends keyof S["outputs"] ? S["outputs"][K] : unknown>>;
+    readonly call: <K extends keyof S["inputs"] & string>(request: CallMetadata & { name: K; arguments: AsData<S["inputs"][K]> }, options?: HostCallOptions) => Promise<ToolResult<K extends keyof S["outputs"] ? S["outputs"][K] : unknown>>;
     readonly prepare: SessionClient<S>["tools"]["prepare"];
   };
   readonly resources: { readonly [U in keyof S["resources"]]: { readonly read: (options?: HostCallOptions) => Promise<S["resources"][U]> } };
 };
 /** The tool call that opened a view: typed by its tool, or untyped when the host does not say which tool it was or the tool has no function on the client. */
 export type Opened<S extends Server> =
-  | { [K in keyof Tools<S>]: { tool: K; input: K extends keyof S["inputs"] ? S["inputs"][K] : never; output: Awaited<ReturnType<Tools<S>[K]>> } }[keyof Tools<S>]
+  | { [K in keyof Tools<S>]: { tool: K; input: K extends keyof S["inputs"] ? AsData<S["inputs"][K]> : never; output: Awaited<ReturnType<Tools<S>[K]>> } }[keyof Tools<S>]
   | { tool: undefined; input: Record<string, unknown>; output: unknown };
 /** A page, as a view in an MCP Apps host or as a web page, told apart by view. app is the client of the page's own app, of server S. Only on a web page can app list the app's tools, upload Blobs, watch a resource or subscribe to events. There, a question from a tool called as app.<tool>() goes to the person in the browser's confirm dialog if it takes a yes or no, or its prompt dialog if it takes one text, unless the call passes elicit. close() takes back the tools the page offered to an agent, and closes the view in a host. On a web page, a call or subscription ends with its own signal. */
 export type Page<S extends Server> =
