@@ -107,28 +107,16 @@ test("a web page offers its own tools and the app's model-visible tools to WebMC
   assert.ok([...registered.values()].every(({ options }) => options.signal.aborted));
 });
 
-test("an agent is not shown file arguments, which it cannot write", async t => {
+test("an agent is offered what the app lists for a client without files, and no tool that takes one", async t => {
   const file = { type: "object", "x-mcp-file": {}, properties: { id: { type: "string" } }, required: ["id"] };
-  const text = { type: "string" };
-  const [linked, next] = [{ $ref: "#/$defs/file" }, { $ref: "#/$defs/page" }];
-  const $defs = { file, page: { properties: { cover: linked, next } } };
-  const schemas = {
-    // Tools that cannot be called without a file, or do nothing without one.
-    upload: { type: "object", properties: { file } },
-    attach: { type: "object", properties: { title: text, file: linked }, required: ["file"], $defs },
-    publish: { type: "object", properties: { title: text, file }, dependentRequired: { title: ["file"] } },
-    copy: { type: "object", properties: { from: { anyOf: [file, text] }, to: { $ref: "#/properties/from/anyOf/1" } }, required: ["to"] },
-    // And what is left of the others.
-    note: { type: "object", properties: { title: text, file: linked, page: next, anyOf: { type: "array", items: file } }, required: ["title", "page"], $defs },
-    source: { type: "object", properties: { source: { anyOf: [{ oneOf: [text, file] }, { anyOf: [file, { type: "array", items: file }] }] } } },
-  };
-  const connect = await page(t, Object.fromEntries(Object.entries(schemas).map(([name, schema]) => [name, [{ description: name, inputSchema: fromJsonSchema(schema) }, empty]])));
+  const connect = await page(t, { upload: [{ description: "Upload", inputSchema: fromJsonSchema({ type: "object", properties: { file } }) }, empty], second: [{ description: "Second" }, empty] });
   const { registered, until } = modelContext(t);
-  await connect();
-  await until("get_order", "note", "source");
-  assert.deepEqual([...registered.keys()].sort(), ["get_order", "note", "source"]);
-  assert.deepEqual(registered.get("note").tool.inputSchema, { type: "object", properties: { title: text, page: next }, required: ["title", "page"], $defs: { page: { properties: { next } } } });
-  assert.deepEqual(registered.get("source").tool.inputSchema.properties, { source: { anyOf: [{ oneOf: [text] }] } });
+  const sent = [];
+  await connect({ web: { endpoint: "/mcp", fetch: (input, init) => { if (init.body) sent.push(JSON.parse(init.body)); return fetch(input, init); } } });
+  await until("get_order", "second");
+  assert.deepEqual([...registered.keys()].sort(), ["get_order", "second"]);
+  const [{ params }] = sent.filter(({ method }) => method === "tools/list");
+  assert.equal(params._meta["io.modelcontextprotocol/clientCapabilities"].extensions, undefined);
 });
 
 test("an agent's call to an app tool returns its output, fails as the tool did, and stops when cancelled", async t => {
