@@ -2,11 +2,11 @@
 // The page calls its app over HTTP, and the browser's agent, if any, learns every tool through WebMCP, because nothing
 // else tells it about them. https://webmachinelearning.github.io/webmcp/#dom-document-modelcontext
 import { getDisplayName, type Tool, type ToolAnnotations } from "@modelcontextprotocol/client";
-import { bindApps, ToolCallError, type ElicitHandler, type RuntimeClient, type ToolCallOptions } from "holon-sh/runtime";
+import { bindApps, ToolCallError, type AppClient, type ElicitHandler, type ToolCallOptions, type Untyped } from "holon-sh/runtime";
 import { validate, type AnyPageTool, type Runtime } from "./page.js";
 
 export { bindApps, ToolCallError };
-export type { AuthProvider, CallMetadata, CallOptions, Contract, CreateOptions, ElicitHandler, EndpointBinding, Identity, Returned, RuntimeClient, ToolCallOptions, ToolClient, ToolResult } from "holon-sh/runtime";
+export type { AppClient, AuthProvider, CallMetadata, CallOptions, Contract, CreateOptions, ElicitHandler, EndpointBinding, Identity, Returned, Server, ToolCallOptions, ToolResult, Tools, Untyped } from "holon-sh/runtime";
 export type { Connect, ConnectOptions, HostCallOptions, HostClient, Opened, Page, PageTool } from "./page.js";
 type ModelContextTool = WebMCP.ModelContextTool;
 
@@ -21,8 +21,8 @@ export const connect: Runtime = async ({ identity, own, contract, endpoint }, { 
     const { signal } = lifetime;
     const register = (tool: ModelContextTool) => context.registerTool(tool, { signal }).catch(error => console.warn(`WebMCP did not accept the tool ${tool.name}:`, error));
     for (const [name, tool] of Object.entries<AnyPageTool>(tools)) void register(pageTool(name, tool));
-    void client.listTools({ signal }).then(
-      ({ tools: listed }) => {
+    void client.tools.list({ signal }).then(
+      listed => {
         const contractedNames = contract && new Set(contract.tools.map(tool => tool.name));
         for (const tool of listed) {
           // MCP Apps: a tool whose visibility omits "model" must not reach the agent; absent means ["model", "app"].
@@ -39,7 +39,7 @@ export const connect: Runtime = async ({ identity, own, contract, endpoint }, { 
       error => signal.aborted || console.warn(`Could not list the tools of ${own} for WebMCP:`, error),
     );
   }
-  return Object.freeze({ app: Object.freeze({ ...client, tools: asking(client.tools) }), view: undefined, opened: undefined, close: async () => { lifetime.abort(); await client.close(); } });
+  return Object.freeze({ app: asking(client), view: undefined, opened: undefined, close: async () => lifetime.abort() });
 };
 
 const dialog: ElicitHandler = params => {
@@ -55,12 +55,10 @@ const dialog: ElicitHandler = params => {
   return typed === null ? { action: "decline" } : { action: "accept", content: { [name]: typed } };
 };
 
-function asking(calls: RuntimeClient["tools"]): RuntimeClient["tools"] {
-  const tools: Record<string, RuntimeClient["tools"][string]> = Object.create(null);
-  for (const [name, call] of Object.entries(calls)) {
-    tools[name] = Object.assign((input?: Record<string, unknown>, options?: ToolCallOptions) => call(input, { ...options, elicit: options?.elicit ?? dialog }), call);
-  }
-  return Object.freeze(tools);
+function asking(client: AppClient<Untyped>): AppClient<Untyped> {
+  const asks = Object.entries(client).map(([name, member]) => [name, typeof member !== "function" ? member
+    : Object.assign((input?: Record<string, unknown>, options?: ToolCallOptions) => member(input, { ...options, elicit: options?.elicit ?? dialog }), member)]);
+  return Object.freeze(Object.assign(Object.create(null), Object.fromEntries(asks)));
 }
 
 function pageTool(name: string, { description, inputSchema, outputSchema, annotations, execute }: AnyPageTool): ModelContextTool {
@@ -75,13 +73,13 @@ function pageTool(name: string, { description, inputSchema, outputSchema, annota
   };
 }
 
-function serverTool(own: string, client: RuntimeClient, tool: Tool, inputSchema: object): ModelContextTool {
+function serverTool(own: string, client: AppClient<Untyped>, tool: Tool, inputSchema: object): ModelContextTool {
   return {
     // MCP lets a tool go without a description; WebMCP requires one.
     name: tool.name, title: tool.title ?? tool.annotations?.title, description: tool.description || getDisplayName(tool),
     inputSchema, outputSchema: tool.outputSchema, annotations: hints(tool.annotations),
     execute: async (input, { signal }) => {
-      const result = await client.callTool({ name: tool.name, arguments: input }, { signal });
+      const result = await client.tools.call({ name: tool.name, arguments: input }, { signal });
       // An agent can only supply arguments, so it cannot answer a question the server asks back.
       if (result.resultType === "input_required" || result.isError) throw new ToolCallError(own, tool.name, result);
       return result.structuredContent ?? result.content;

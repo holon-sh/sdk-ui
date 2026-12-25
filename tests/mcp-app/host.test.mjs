@@ -33,7 +33,7 @@ test("a view introduces itself, calls the app through the host, and disconnects 
   bridge.onreadresource = async ({ uri }) => ({ contents: [{ uri, mimeType: "application/json", text: JSON.stringify({ total: 1 }) }] });
   assert.ok(page.view instanceof App);
   assert.deepEqual(bridge.getAppVersion(), { name: "example.com/checkout", version: "1.2.0" });
-  assert.deepEqual(await page.app.tools.get_order({ id: "abc" }), { total: 3 });
+  assert.deepEqual(await page.app.get_order({ id: "abc" }), { total: 3 });
   assert.deepEqual(await page.app.resources["orders://summary"].read(), { total: 1 });
   const closed = new Promise(resolve => { bridge.onclose = resolve; });
   await page.close();
