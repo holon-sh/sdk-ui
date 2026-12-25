@@ -21,6 +21,10 @@
     "./vite": {
       "types": "./dist/vite.d.ts",
       "default": "./dist/vite.js"
+    },
+    "./ext/files": {
+      "types": "./dist/ext/files.d.ts",
+      "default": "./dist/ext/files.js"
     }
   },
   "bin": {
@@ -37,7 +41,7 @@
   "dependencies": {
     "@mixmark-io/domino": "^2.3.0",
     "@modelcontextprotocol/client": "^2.6.0",
-    "holon-sh": "^0.0.1-dev.125",
+    "holon-sh": "^0.0.1-dev.128",
     "turndown": "^7.2.5"
   },
   "peerDependencies": {

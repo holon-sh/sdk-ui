@@ -1,6 +1,6 @@
 import type { App, AppOptions } from "@modelcontextprotocol/ext-apps";
 import type { StandardSchemaV1, StandardSchemaWithJSON, ToolAnnotations } from "@modelcontextprotocol/client";
-import type { AppClient, CallMetadata, CallOptions, Contract, EndpointBinding, Identity, Server, SessionClient, ToolResult, Tools, Untyped } from "holon-sh/runtime";
+import type { AppClient, AsData, CallMetadata, CallOptions, Contract, EndpointBinding, Identity, Server, SessionClient, ToolResult, Tools, Untyped } from "holon-sh/runtime";
 
 /** A tool the page declares. It runs in the browser and acts on what the person is looking at. S and O are its input and output schemas' types. */
 export interface PageTool<S = undefined, O = undefined> {
@@ -31,7 +31,7 @@ export type HostClient<S extends Server> = {
   readonly [K in keyof Tools<S>]: ((...input: [...Parameters<Tools<S>[K]["prepare"]>, options?: HostCallOptions]) => ReturnType<Tools<S>[K]>) & Pick<Tools<S>[K], "prepare">;
 } & {
   readonly tools: {
-    readonly call: <K extends keyof S["inputs"] & string>(request: CallMetadata & { name: K; arguments: S["inputs"][K] }, options?: HostCallOptions) => Promise<ToolResult<K extends keyof S["outputs"] ? S["outputs"][K] : unknown>>;
+    readonly call: <K extends keyof S["inputs"] & string>(request: CallMetadata & { name: K; arguments: AsData<S["inputs"][K]> }, options?: HostCallOptions) => Promise<ToolResult<K extends keyof S["outputs"] ? S["outputs"][K] : unknown>>;
     readonly prepare: SessionClient<S>["tools"]["prepare"];
   };
   readonly resources: { readonly [U in keyof S["resources"]]: { readonly read: (options?: HostCallOptions) => Promise<S["resources"][U]> } };

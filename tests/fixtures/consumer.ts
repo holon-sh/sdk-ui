@@ -1,9 +1,9 @@
 import type { Connect, ElicitHandler, ToolCallOptions } from "holon-ui/runtime";
+import type { File } from "holon-ui/ext/files";
 import { z } from "zod";
 
-type FileInput = { id: string; mimeType: string; size: number };
 declare const connect: Connect<{
-  inputs: { get_order: { orderId: string }; list_orders: { status?: string }; count_orders: {}; upload: { file: FileInput; crop: [number, number] }; tasks: { list: string } };
+  inputs: { get_order: { orderId: string }; list_orders: { status?: string }; count_orders: {}; upload: { file: File; crop: [number, number] }; tasks: { list: string } };
   outputs: { get_order: { total: number }; tasks: { open: number } };
   returns: { count_orders: "text" };
   resources: { "orders://summary": { total: number } };
@@ -34,6 +34,8 @@ if (view) {
   void app.upload({ file: new Blob(["x"]), crop: [0, 1] });
   // @ts-expect-error The tool takes two numbers.
   void app.upload({ file: { id: "f", mimeType: "image/png", size: 1 }, crop: [0, 1, 2] });
+  // @ts-expect-error A host cannot upload a Blob by the tool's name either.
+  void app.tools.call({ name: "upload", arguments: { file: new Blob(["x"]), crop: [0, 1] } });
   // @ts-expect-error A host does not relay the tool's questions.
   void app.get_order({ orderId: "own" }, { elicit: async () => ({ action: "decline" }) });
   void app.tools.call({ name: "list_orders", arguments: {} }, { timeout: 1000 });
