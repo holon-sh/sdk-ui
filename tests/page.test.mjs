@@ -1,25 +1,12 @@
-import { after, before, test } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import domino from "@mixmark-io/domino";
+import { createProject, repository } from "./project.mjs";
 
-const repository = dirname(dirname(fileURLToPath(import.meta.url)));
-const fixtures = join(repository, "tests/fixtures");
-const page = realpathSync(mkdtempSync(join(tmpdir(), "holon-ui-")));
-after(() => rmSync(page, { recursive: true, force: true }));
-
-before(() => {
-  cpSync(join(fixtures, "page"), page, { recursive: true });
-  writeFileSync(join(page, "package.json"), JSON.stringify({ type: "module", private: true }));
-  mkdirSync(join(page, "node_modules"));
-  symlinkSync(repository, join(page, "node_modules/holon-ui"));
-  symlinkSync(join(repository, "node_modules/vite"), join(page, "node_modules/vite"));
-  writeFileSync(join(page, "ui/texture.bin"), Buffer.alloc(5000));
-});
+const page = createProject();
 
 // Builds the page and returns what Vite warned about.
 const build = () => {

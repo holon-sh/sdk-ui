@@ -108,9 +108,10 @@ export function holon(): Plugin[] {
     },
   }, {
     name: "holon",
-    config: () => ({
+    // A built page names its files relatively, so it works at any path. A development server needs the path it serves at.
+    config: (_, { command }) => ({
       root: "ui",
-      base: "./",
+      ...(command === "build" && { base: "./" }),
       builder: {},
       build: { outDir: "../dist/web", emptyOutDir: true },
       environments: {
