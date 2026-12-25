@@ -2,7 +2,7 @@
 // The page calls its app over HTTP, and the browser's agent, if any, learns every tool through WebMCP, because nothing
 // else tells it about them. https://webmachinelearning.github.io/webmcp/#dom-document-modelcontext
 import { getDisplayName, type Tool, type ToolAnnotations } from "@modelcontextprotocol/client";
-import { bindApps, ToolCallError, type RuntimeClient } from "holon-sh/runtime";
+import { bindApps, ToolCallError, type ElicitHandler, type RuntimeClient, type ToolCallOptions } from "holon-sh/runtime";
 import { validate, type AnyPageTool, type Runtime } from "./page.js";
 
 export { bindApps, ToolCallError };
@@ -39,8 +39,21 @@ export const connect: Runtime = async ({ identity, own, contract, endpoint }, { 
       error => signal.aborted || console.warn(`Could not list the tools of ${own} for WebMCP:`, error),
     );
   }
-  return Object.freeze({ ...client, view: undefined, opened: undefined, close: async () => { lifetime.abort(); await client.close(); } });
+  return Object.freeze({ ...client, tools: asking(client.tools), view: undefined, opened: undefined, close: async () => { lifetime.abort(); await client.close(); } });
 };
+
+const dialog: ElicitHandler = params => {
+  if (params.mode === "url" || Object.keys(params.requestedSchema?.properties ?? {}).length > 0 || typeof globalThis.confirm !== "function") return;
+  return globalThis.confirm(params.message) ? { action: "accept", content: {} } : { action: "decline" };
+};
+
+function asking(calls: RuntimeClient["tools"]): RuntimeClient["tools"] {
+  const tools: Record<string, RuntimeClient["tools"][string]> = Object.create(null);
+  for (const [name, call] of Object.entries(calls)) {
+    tools[name] = Object.assign((input?: Record<string, unknown>, options?: ToolCallOptions) => call(input, { ...options, elicit: options?.elicit ?? dialog }), call);
+  }
+  return Object.freeze(tools);
+}
 
 function pageTool(name: string, { description, inputSchema, outputSchema, annotations, execute }: AnyPageTool): ModelContextTool {
   return {

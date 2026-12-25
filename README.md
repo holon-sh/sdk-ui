@@ -80,6 +80,24 @@ const app = await connect({
 
 On a web page, the browser's agent can also use your server's tools. Inside a host, the host's agent already has them.
 
+## Functions that ask first
+
+A function declared with `confirm` asks before it runs. On a web page, the person answers in the browser's confirm dialog:
+
+```ts
+await app.tools.remove({ sku: "mug" }); // the dialog asks "Remove mug?"
+```
+
+If they cancel, the call fails and the function does nothing. To ask in a dialog of your own, pass `elicit`:
+
+```ts
+await app.tools.remove({ sku: "mug" }, { elicit: async ({ message }) => ({ action: (await showDialog(message)) ? "accept" : "decline" }) });
+```
+
+The browser's dialog can't take text, so when `confirm` asks the person to type some, the call fails unless `elicit` answers with `content: { confirmation: text }`.
+
+Inside a host, the page can't answer. The host asks the person if it can, and otherwise the call fails.
+
 ## The call that opened a view
 
 Inside an MCP Apps host, a page opens because a tool ran. `app.opened` is that tool call and its result. On a web page it is `undefined`.

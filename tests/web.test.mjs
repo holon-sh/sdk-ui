@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { createMcpHandler, fromJsonSchema, inputRequired, McpServer } from "@modelcontextprotocol/server";
+import { acceptedContent, createMcpHandler, fromJsonSchema, inputRequired, McpServer } from "@modelcontextprotocol/server";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { z } from "zod";
 import { connect, ToolCallError } from "holon-ui/runtime";
@@ -136,18 +136,16 @@ test("an agent's call to an app tool returns its output, fails as the tool did, 
   const connect = await page(t, {
     text_only: [{}, async () => ({ content: [{ type: "text", text: "plain" }] })],
     broken: [{}, async () => ({ isError: true, content: [{ type: "text", text: "out of stock" }] })],
-    // An agent can only supply arguments, so it cannot answer a question the server asks back.
-    ship: [{}, async () => inputRequired({ inputRequests: { size: inputRequired.elicit({ message: "Which size?", requestedSchema: z.object({ size: z.string() }) }) } })],
     slow: [{}, ({ mcpReq: { signal } }) => new Promise(resolve => { started(); signal.addEventListener("abort", () => resolve({ content: [] })); })],
   });
   const { registered, until } = modelContext(t);
   await connect();
-  await until("get_order", "text_only", "broken", "ship", "slow");
+  await until("get_order", "text_only", "broken", "slow");
   const execute = (name, input = {}, signal = new AbortController().signal) => registered.get(name).tool.execute(input, { signal });
 
   assert.deepEqual(await execute("get_order", { id: "abcd" }), { total: 4 });
   assert.deepEqual(await execute("text_only"), [{ type: "text", text: "plain" }]);
-  for (const name of ["broken", "ship"]) await assert.rejects(execute(name), ToolCallError, name);
+  await assert.rejects(execute("broken"), ToolCallError);
 
   const cancel = new AbortController();
   const begun = new Promise(resolve => { started = resolve; });
@@ -155,6 +153,39 @@ test("an agent's call to an app tool returns its output, fails as the tool did, 
   await begun;
   cancel.abort();
   await assert.rejects(slow);
+});
+
+test("a tool's yes-or-no question goes to the person once, unless the page answers it, and any other question is left to the page", async t => {
+  const asking = question => [{}, async ({ mcpReq: { inputResponses } }) => inputResponses
+    ? { isError: !acceptedContent(inputResponses, "answer"), content: [{ type: "text", text: inputResponses.answer.action }] }
+    : inputRequired({ inputRequests: { answer: question } })];
+  const connect = await page(t, {
+    remove: asking(inputRequired.elicit({ message: "Remove the order?", requestedSchema: { type: "object", properties: {} } })),
+    clear: asking(inputRequired.elicit({ message: "Remove every order?" })),
+    ship: asking(inputRequired.elicit({ message: "Which size?", requestedSchema: z.object({ size: z.string() }) })),
+    link: asking(inputRequired.elicitUrl({ message: "Connect your account.", url: "https://checkout.example/connect" })),
+  });
+  const { registered, until } = modelContext(t);
+  const { tools, callTool } = await connect();
+  await until("remove");
+  t.after(() => { delete globalThis.confirm; });
+  const unanswered = thrown => thrown instanceof ToolCallError && thrown.result.resultType === "input_required";
+
+  globalThis.confirm = t.mock.fn(message => message === "Remove the order?");
+  assert.equal((await tools.remove()).content[0].text, "accept");
+  await assert.rejects(tools.clear(), { name: "ToolCallError", text: "decline" });
+  assert.deepEqual(globalThis.confirm.mock.calls.map(call => call.arguments), [["Remove the order?"], ["Remove every order?"]]);
+
+  globalThis.confirm = t.mock.fn(() => true);
+  await assert.rejects(tools.remove({}, { elicit: () => ({ action: "cancel" }) }), { text: "cancel" });
+  await assert.rejects(tools.ship(), unanswered);
+  await assert.rejects(tools.link(), unanswered);
+  await assert.rejects(registered.get("remove").tool.execute({}, {}), unanswered);
+  assert.equal((await callTool({ name: "remove", arguments: {} })).resultType, "input_required");
+  assert.equal(globalThis.confirm.mock.callCount(), 0);
+
+  delete globalThis.confirm;
+  await assert.rejects(tools.remove(), unanswered);
 });
 
 test("an agent's call to a page tool runs it with validated input and output and the agent's signal", async t => {
