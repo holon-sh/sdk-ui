@@ -108,12 +108,10 @@ if (!view) {
 With the id, the same person can come back for the result, for an hour after the work ends:
 
 ```ts
-const saved = localStorage.getItem("export");
-if (!view && saved) {
-  const run = app.exportOrders.task(saved);
+if (!view) {
+  const run = app.exportOrders.task(localStorage.getItem("export")!);
   const state = await run.status(); // asks once, without waiting
   if (state.done) show(state.value);
-  else show("The export is still running.");
 
   await run.cancel(); // asks the work to stop
 }
@@ -135,8 +133,7 @@ try {
   show(await run.result());
 } catch (error) {
   if (!(error instanceof TaskEnded)) throw error;
-  localStorage.removeItem("export");
-  if (!error.cancelled) offerRetry(error.message);
+  localStorage.removeItem("export"); // a TaskCancelled if somebody cancelled it
 }
 ```
 
