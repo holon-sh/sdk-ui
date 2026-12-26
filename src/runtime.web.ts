@@ -1,8 +1,8 @@
 // holon-ui/runtime for a web page, a document of its own: package.json resolves to it unless the build sets mcp-app.
 // The page calls its app over HTTP, and the browser's agent, if any, learns every tool through WebMCP, because nothing
 // else tells it about them. https://webmachinelearning.github.io/webmcp/#dom-document-modelcontext
-import { getDisplayName, type Tool, type ToolAnnotations } from "@modelcontextprotocol/client";
-import { bindApps, ToolCallError, type AppClient, type ElicitHandler, type ToolCallOptions, type Untyped } from "holon-sh/runtime";
+import { Client, getDisplayName, StreamableHTTPClientTransport, type Tool, type ToolAnnotations } from "@modelcontextprotocol/client";
+import { bindApps, ToolCallError, type AppClient, type ElicitHandler, type EndpointBinding, type Identity, type ToolCallOptions, type Untyped } from "holon-sh/runtime";
 import { validate, type AnyPageTool, type Runtime } from "./page.js";
 
 export { bindApps, TaskCancelled, ToolCallError } from "holon-sh/runtime";
@@ -12,7 +12,8 @@ type ModelContextTool = WebMCP.ModelContextTool;
 
 /** Bind the page to its own app on the surface its build chose, and offer every tool to whichever agent is present. Most pages call the generated connect from #holon-ui. */
 export const connect: Runtime = async ({ identity, own, contract, endpoint }, { tools = {}, web = { endpoint } } = {}) => {
-  const client = bindApps(identity, { [own]: contract }, { [own]: { ...web, endpoint: new URL(web.endpoint, location.origin) } })[own];
+  const binding = { ...web, endpoint: new URL(web.endpoint, location.origin) };
+  const client = bindApps(identity, { [own]: contract }, { [own]: binding })[own];
   const lifetime = new AbortController();
   const context = globalThis.document?.modelContext;
   // Offering tools is secondary to the page working: the page does not wait for it, and a failure is only reported.
@@ -21,19 +22,20 @@ export const connect: Runtime = async ({ identity, own, contract, endpoint }, { 
     const { signal } = lifetime;
     const register = (tool: ModelContextTool) => context.registerTool(tool, { signal }).catch(error => console.warn(`WebMCP did not accept the tool ${tool.name}:`, error));
     for (const [name, tool] of Object.entries<AnyPageTool>(tools)) void register(pageTool(name, tool));
-    void client.tools.list({ signal }).then(
+    void agentTools(identity, binding, signal).then(
       listed => {
         const contractedNames = contract && new Set(contract.tools.map(tool => tool.name));
         for (const tool of listed) {
           // MCP Apps: a tool whose visibility omits "model" must not reach the agent; absent means ["model", "app"].
           // https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx#resource-discovery
-          // A typed client calls only its contract's tools, and an agent cannot write a file argument.
+          // A typed client calls only its contract's tools.
           if (contractedNames && !contractedNames.has(tool.name)) continue;
           const ui = tool._meta?.ui;
           const visibility = typeof ui === "object" && ui !== null && "visibility" in ui ? ui.visibility : undefined;
           if (visibility != null && (!Array.isArray(visibility) || !visibility.includes("model"))) continue;
-          const inputSchema = withoutFiles(tool.inputSchema);
-          if (inputSchema) void register(serverTool(own, client, tool, inputSchema));
+          // Nor is a tool offered whose server lists its files anyway.
+          if (JSON.stringify(tool.inputSchema).includes('"x-mcp-file":')) continue;
+          void register(serverTool(own, client, tool));
         }
       },
       error => signal.aborted || console.warn(`Could not list the tools of ${own} for WebMCP:`, error),
@@ -77,11 +79,11 @@ function pageTool(name: string, { description, inputSchema, outputSchema, annota
   };
 }
 
-function serverTool(own: string, client: AppClient<Untyped>, tool: Tool, inputSchema: object): ModelContextTool {
+function serverTool(own: string, client: AppClient<Untyped>, tool: Tool): ModelContextTool {
   return {
     // MCP lets a tool go without a description; WebMCP requires one.
     name: tool.name, title: tool.title ?? tool.annotations?.title, description: tool.description || getDisplayName(tool),
-    inputSchema, outputSchema: tool.outputSchema, annotations: hints(tool.annotations),
+    inputSchema: tool.inputSchema, outputSchema: tool.outputSchema, annotations: hints(tool.annotations),
     execute: async (input, { signal }) => {
       const result = await client.tools.call({ name: tool.name, arguments: input }, { signal });
       // An agent can only supply arguments, so it cannot answer a question the server asks back.
@@ -100,35 +102,15 @@ function hints(annotations?: ToolAnnotations): ModelContextTool["annotations"] {
   return { readOnlyHint, consequentialHint: !readOnlyHint && annotations?.destructiveHint !== false, untrustedContentHint: annotations?.openWorldHint !== false };
 }
 
-// An agent writes arguments as tokens, so it is not shown a file argument (x-mcp-file): an anyOf or oneOf branch or an
-// optional property that may hold one is left out, and a tool that still needs one is not exposed.
-// https://github.com/modelcontextprotocol/experimental-ext-file-uploads/blob/main/specification/draft/file-uploads.md#file-arguments
-function withoutFiles(root: any): object | undefined {
-  if (!JSON.stringify(root).includes('"x-mcp-file":')) return root;
-  const { $defs, ...schema } = root;
-  const defs = { ...$defs };
-  const needsFile = (node: unknown) => {
-    const text = JSON.stringify(node);
-    return text.includes('"x-mcp-file":') || Array.from(text.matchAll(/"\$(?:dynamicR|r)ef":"(#\/\$defs\/)?([^"]*)"/g)).some(([, local, name]) => !local || !Object.hasOwn(defs, name!));
-  };
-  const strip = (node: any): any => {
-    if (!needsFile(node)) return node;
-    const { properties = {}, ...rest } = node;
-    for (const union of ["anyOf", "oneOf"].filter(union => rest[union])) {
-      rest[union] = rest[union].map(strip).filter((branch: unknown) => branch !== undefined);
-      if (!rest[union].length) return undefined;
-    }
-    if (needsFile(rest)) return undefined;
-    const members = Object.entries(properties).map(([name, value]) => ({ name, value: strip(value) }));
-    const kept = members.filter(({ value }) => value !== undefined);
-    if (members.length && !kept.length || members.some(member => !kept.includes(member) && JSON.stringify(rest).includes(JSON.stringify(member.name)))) return undefined;
-    return { ...rest, ...(members.length && { properties: Object.fromEntries(kept.map(({ name, value }) => [name, value])) }) };
-  };
-  let count;
-  do {
-    count = Object.keys(defs).length;
-    for (const name in defs) if ((defs[name] = strip(defs[name])) === undefined) delete defs[name];
-  } while (Object.keys(defs).length < count);
-  const kept = strip(schema);
-  return kept && { ...kept, ...($defs && { $defs: defs }) };
+// The app's tools as its server lists them for a client that takes no files, because an agent writes arguments as
+// tokens: the server leaves out optional file arguments and the tools that need one.
+// https://github.com/modelcontextprotocol/experimental-ext-file-uploads/blob/main/specification/draft/file-uploads.md
+async function agentTools(identity: Identity, { endpoint, authProvider, fetch }: EndpointBinding, signal: AbortSignal): Promise<Tool[]> {
+  const client = new Client(identity, { versionNegotiation: { mode: "auto" } });
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(endpoint), { authProvider, fetch, requestInit: { credentials: "include", redirect: "error" } }), { signal });
+    return (await client.listTools(undefined, { signal })).tools;
+  } finally {
+    await client.close();
+  }
 }
