@@ -22,9 +22,9 @@
       "types": "./dist/vite.d.ts",
       "default": "./dist/vite.js"
     },
-    "./ext/files": {
-      "types": "./dist/ext/files.d.ts",
-      "default": "./dist/ext/files.js"
+    "./files": {
+      "types": "./dist/files.d.ts",
+      "default": "./dist/files.js"
     }
   },
   "bin": {
