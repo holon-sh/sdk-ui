@@ -5,8 +5,8 @@ import { getDisplayName, type Tool, type ToolAnnotations } from "@modelcontextpr
 import { bindApps, ToolCallError, type AppClient, type ElicitHandler, type ToolCallOptions, type Untyped } from "holon-sh/runtime";
 import { validate, type AnyPageTool, type Runtime } from "./page.js";
 
-export { bindApps, NotATask, TaskCancelled, TaskGone, TaskInterrupted, TaskLimitError, TaskTimedOut, ToolCallError } from "holon-sh/runtime";
-export type { AppClient, AuthProvider, CallMetadata, CallOptions, Contract, CreateOptions, ElicitHandler, EndpointBinding, Identity, Returned, Server, Task, TaskStatus, ToolCallOptions, ToolResult, Tools, Untyped } from "holon-sh/runtime";
+export { bindApps, TaskCancelled, ToolCallError } from "holon-sh/runtime";
+export type { AppClient, AuthProvider, CallMetadata, CallOptions, Contract, ElicitHandler, EndpointBinding, Identity, Returned, Server, Task, TaskStatus, ToolCallOptions, ToolResult, Tools, Untyped } from "holon-sh/runtime";
 export type { Connect, ConnectOptions, HostCallOptions, HostClient, Opened, Page, PageTool } from "./page.js";
 type ModelContextTool = WebMCP.ModelContextTool;
 

@@ -93,7 +93,7 @@ Inside a host, the page can't answer. The host asks the person if it can, and ot
 
 ## Work that outlives the page
 
-A function declared with `task: true` can be started as a task. The page gets the task's id right away, and the work goes on if the person leaves:
+A function declared with `task` has `start`. The page gets the task's id right away, and the work goes on if the person leaves:
 
 ```ts
 const { app, view } = await connect();
@@ -105,7 +105,7 @@ if (!view) {
 }
 ```
 
-With the id, the same person can come back for the result, for an hour after the work ends:
+With the id, the same person can come back for the result:
 
 ```ts
 if (!view) {
@@ -118,24 +118,23 @@ if (!view) {
 }
 ```
 
-`app.exportOrders({ store: "sf" })` still works, and stops when the page goes away. A function without `task: true` has no `start`:
+`app.exportOrders({ store: "sf" })` still waits for the result. A function without `task` has no `start`:
 
 ```ts
 await app.placeOrder.start({ store: "sf", sku: "mug" });
 // error TS2339: Property 'start' does not exist on type '...'.
 ```
 
-`result()` and `status()` throw a `ToolCallError` when the function failed, and an error of their own when the task ended without an answer:
+`result()` and `status()` throw a `ToolCallError` when the work failed, and `TaskCancelled` when it was cancelled:
 
 ```ts
-import { TaskCancelled, TaskGone, TaskInterrupted } from "holon-ui/runtime";
+import { TaskCancelled, ToolCallError } from "holon-ui/runtime";
 
 try {
   show(await run.result());
 } catch (error) {
-  if (error instanceof TaskInterrupted) offerRetry(); // a crash or a deploy cut it, or it ran for too long
-  else if (error instanceof TaskCancelled || error instanceof TaskGone) localStorage.removeItem("export");
-  else throw error;
+  if (error instanceof TaskCancelled || error instanceof ToolCallError) localStorage.removeItem("export");
+  throw error;
 }
 ```
 
