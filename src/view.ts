@@ -72,7 +72,7 @@ const mostPayloads = 100;
 export class ViewEnvironment extends DevEnvironment {
   readonly inlineScripts: string[] = [];
   readonly #boot = randomUUID();
-  // The files that make the document, the first of which is ui/index.html.
+  // The files that make the document.
   readonly #sources = new Set<string>();
   #server: ViteDevServer | undefined;
   #work: Promise<void> | undefined;
@@ -175,9 +175,8 @@ export class ViewEnvironment extends DevEnvironment {
 
   // Reads the document as Vite serves it, and takes out what the view runs through the module runner.
   async #read(): Promise<ViewPage> {
-    const { base, publicDir } = this.getTopLevelConfig();
-    const [index] = this.#sources as Iterable<string> as [string];
-    const document = domino.createDocument(await this.#server!.transformIndexHtml("/index.html", readFileSync(index, "utf8"), "/index.html"));
+    const { root, base, publicDir } = this.getTopLevelConfig();
+    const document = domino.createDocument(await this.#server!.transformIndexHtml("/index.html", readFileSync(join(root, "index.html"), "utf8"), "/index.html"));
     const styles: string[] = [];
     const scripts: string[] = [];
     this.inlineScripts.length = 0;
