@@ -41,19 +41,14 @@ test("vite build describes the app in its web page from its server.json, unless 
   const cases = [
     { name: "no server.json", described: [] },
     {
-      name: "every member",
-      server: { ...required, title: "Checkout", websiteUrl: "https://checkout.example.com", icons: [{ src: "https://checkout.example.com/icon.png", sizes: ["48x48"] }], repository: { url: "https://github.com/example/checkout", source: "github" } },
+      name: "every member, declared in code",
+      generated: { ...required, title: "Checkout", websiteUrl: "https://checkout.example.com", icons: [{ src: "https://checkout.example.com/icon.png", sizes: ["48x48"] }], repository: { url: "https://github.com/example/checkout", source: "github" } },
       described: [{ "@context": "https://schema.org", "@type": "WebApplication", identifier: "example.com/checkout", name: "Checkout", description: "Orders </script><!-- and totals", softwareVersion: "1.2.0", url: "https://checkout.example.com", image: ["https://checkout.example.com/icon.png"], sameAs: "https://github.com/example/checkout" }],
     },
     {
       name: "required members only",
       server: required,
       described: [{ "@context": "https://schema.org", "@type": "WebApplication", identifier: "example.com/checkout", description: "Orders </script><!-- and totals", softwareVersion: "1.2.0" }],
-    },
-    {
-      name: "an identity declared in code",
-      generated: { ...required, title: "Checkout", websiteUrl: "https://checkout.example.com" },
-      described: [{ "@context": "https://schema.org", "@type": "WebApplication", identifier: "example.com/checkout", name: "Checkout", description: "Orders </script><!-- and totals", softwareVersion: "1.2.0", url: "https://checkout.example.com" }],
     },
     {
       name: "a page with its own JSON-LD",
