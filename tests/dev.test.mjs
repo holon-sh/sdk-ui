@@ -115,8 +115,7 @@ test("a page loads under the path a platform serves it at, and a save reaches it
 });
 
 test("each of several saves of one file in quick succession reaches the page", async () => {
-  const project = createProject();
-  const server = await start(project, "/");
+  const server = await start(createProject(), "/");
   for (const path of ["/", "/main.js", "/styles.css"]) assert.equal((await server.get(path)).status, 200, path);
   const messages = await server.hot();
   const saves = [1, 2, 3, 4, 5];
@@ -291,13 +290,12 @@ test("a view first reads the page with every module it runs, which call the app 
 });
 
 test("a view waits for a change, and gets Vite's update with the module that changed", async () => {
-  const project = createProject();
-  const { view, save } = await start(project);
+  const { view, save } = await start(createProject());
   const first = await view("at=");
   const next = view(`at=${first.at}`);
   assert.equal(await Promise.race([next, sleep(500, "waits")]), "waits");
   await save("ui/styles.css", "output { color: rebeccapurple; }");
-  const { at, page, modules, payloads } = await next;
+  const { page, modules, payloads } = await next;
   assert.equal(page, undefined);
   assert.equal(updates(payloads)[0]?.path, "/styles.css");
   assert.deepEqual(modules.filter(({ code }) => code !== undefined).map(({ url }) => url), ["/styles.css"]);
@@ -339,8 +337,7 @@ test("a change that no module accepts starts the page over, with the modules tha
 });
 
 test("a view shows why the source does not load, keeps the page that did, and gets the update once it loads again", async () => {
-  const project = createProject();
-  const { view, save } = await start(project);
+  const { view, save } = await start(createProject());
   const { at } = await view("at=");
   await save("ui/styles.css", "output { background: url('./texture.bin');");
   const broken = await view(`at=${at}`);
