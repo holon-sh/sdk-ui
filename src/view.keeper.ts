@@ -34,7 +34,6 @@ const read = (query: string) => ask("resources/read", { uri: `ui://page?${query}
 // The host greets a view once and says once what call opened it, and each start of the page needs to hear it.
 let greeting: { hostContext?: { theme?: string } } = {};
 const opening = new Map<string, Message>();
-const isOpening = (method: string) => /^ui\/notifications\/tool-(input|result|cancelled)$/.test(method);
 // What the page has yet to hear, until it says that it is ready to.
 let waiting: Message[] | undefined = [];
 // The host's requests that the page has yet to answer.
@@ -62,7 +61,7 @@ function fromHost(message: Message) {
     if (method === "tools/list" && (waiting || !hasTools)) return toHost({ id, result: { tools: [] } });
     if (waiting && (method === "ping" || method === "ui/resource-teardown")) return toHost({ id, result: {} });
   }
-  if (isOpening(method)) opening.set(method, message);
+  if (/^ui\/notifications\/tool-(input|result|cancelled)$/.test(method)) opening.set(method, message);
   if (method === "ui/notifications/host-context-changed") greet({ ...greeting, hostContext: { ...greeting.hostContext, ...params } });
   if (waiting) waiting.push(message);
   else deliver(message);
