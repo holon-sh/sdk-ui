@@ -118,7 +118,7 @@ if (!view) {
 }
 ```
 
-`app.exportOrders({ store: "sf" })` still waits for the result. A function without `task` has no `start`:
+`app.exportOrders({ store: "sf" })` starts the work too, and waits for its result. A function without `task` has no `start`:
 
 ```ts
 await app.placeOrder.start({ store: "sf", sku: "mug" });
@@ -138,11 +138,11 @@ try {
 }
 ```
 
-Tasks, `watch` and events are for web pages. A host relays only plain calls, so inside one `app` has none of the three, and the types make you check `view` first.
+Tasks, `watch` and events are for web pages. A host relays only plain calls, so inside one `app` has none of the three, and the types make you check `view` first. A function with `task` refuses a plain call from a host that does not support tasks.
 
 ## Answers that stay current
 
-A function declared with `app.fn.read` has `watch`. It gives its answers to loop over, the first at once and another each time the answer changes, until its signal aborts. While the app is away, the loop waits:
+A function declared with `app.fn.read` and without `task` has `watch`. It gives its answers to loop over, the first at once and another each time the answer changes, until its signal aborts. While the app is away, the loop waits:
 
 ```ts
 if (view) render(await app.orders({ store: "sf" }));
