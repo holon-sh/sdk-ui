@@ -43,6 +43,12 @@ async function start(project, base = "/shop/") {
     });
   }
   const origin = `http://127.0.0.1:${port}`;
+  // Sends what a platform sends after it wrote or removed files.
+  const changed = async body => {
+    const sent = request({ socketPath, path: "/changed", method: "POST" }).end(JSON.stringify(body));
+    const [response] = await once(sent, "response");
+    assert.equal(response.statusCode, 204, await text(response));
+  };
   // The page's HMR WebSocket, which Vite opens only for a client that has the token it put in the page.
   const hotUrl = async () => `${base}?token=${/wsToken = "([^"]+)"/.exec(await (await fetch(`${origin}${base}@vite/client`)).text())[1]}`;
   return {
@@ -50,11 +56,10 @@ async function start(project, base = "/shop/") {
     socketPath,
     hotUrl,
     get: (path, headers) => fetch(new URL(path, origin), { headers }),
-    // Sends what a platform sends after it wrote or removed files.
-    async changed(body) {
-      const sent = request({ socketPath, path: "/changed", method: "POST" }).end(JSON.stringify(body));
-      const [response] = await once(sent, "response");
-      assert.equal(response.statusCode, 204, await text(response));
+    changed,
+    async save(path, content) {
+      writeFileSync(join(project, path), content);
+      await changed({ changed: [path] });
     },
     // Reads ui://page?<query> as a platform does for the development view.
     async view(query) {
@@ -116,8 +121,7 @@ test("each of several saves of one file in quick succession reaches the page", a
   const messages = await server.hot();
   const saves = [1, 2, 3, 4, 5];
   for (const save of saves) {
-    writeFileSync(join(project, "ui/styles.css"), `output { order: ${save}; }`);
-    await server.changed({ changed: ["ui/styles.css"] });
+    await server.save("ui/styles.css", `output { order: ${save}; }`);
   }
   await eventually(() => assert.equal(new Set(updates(messages).map(({ timestamp }) => timestamp)).size, saves.length));
   assert.match(await (await server.get(`/styles.css?t=${updates(messages).at(-1).timestamp}`)).text(), /order: 5/);
@@ -129,13 +133,11 @@ test("a new file resolves the import that named it, and a removed one is gone", 
   await server.load();
   const messages = await server.hot();
   const main = readFileSync(join(project, "ui/main.js"), "utf8");
-  writeFileSync(join(project, "ui/main.js"), `import "./tax.js";\n${main}`);
-  await server.changed({ changed: ["ui/main.js"] });
+  await server.save("ui/main.js", `import "./tax.js";\n${main}`);
   await eventually(() => assert.equal(messages.shift()?.type, "full-reload"));
   assert.equal((await server.get("/shop/main.js")).status, 500);
 
-  writeFileSync(join(project, "ui/tax.js"), "export const rate = 0.2;");
-  await server.changed({ changed: ["ui/tax.js"] });
+  await server.save("ui/tax.js", "export const rate = 0.2;");
   await eventually(() => assert.equal(messages.at(-1)?.type, "full-reload"));
   assert.match((await server.load()).get("/shop/tax.js"), /rate = 0\.2/);
 
@@ -147,19 +149,17 @@ test("a new file resolves the import that named it, and a removed one is gone", 
 test("a changed vite.config restarts Vite at the same address, whatever address the config names", async () => {
   const project = createProject();
   const server = await start(project);
-  writeFileSync(join(project, "vite.config.ts"), `import { defineConfig } from "vite";
+  await server.save("vite.config.ts", `import { defineConfig } from "vite";
 import { holon } from "holon-ui/vite";
 export default defineConfig({
   plugins: [holon(), { name: "stage", transformIndexHtml: () => [{ tag: "meta", attrs: { name: "stage", content: "restarted" } }] }],
   base: "/elsewhere/",
   server: { host: "0.0.0.0", port: 1, https: {}, origin: "https://elsewhere.example.com", hmr: { host: "elsewhere.example.com", clientPort: 443 }, watch: {}, fs: { strict: false } },
 });`);
-  await server.changed({ changed: ["vite.config.ts"] });
   await eventually(async () => assert.match((await server.load()).get("/shop/"), /restarted/));
 
   const messages = await server.hot();
-  writeFileSync(join(project, "ui/styles.css"), "output { color: rebeccapurple; }");
-  await server.changed({ changed: ["ui/styles.css"] });
+  await server.save("ui/styles.css", "output { color: rebeccapurple; }");
   await eventually(() => assert.equal(updates(messages)[0]?.path, "/styles.css"));
   assert.equal((await server.get(`/shop/@fs${project}/package.json`)).status, 403);
 });
@@ -221,8 +221,7 @@ test("a platform admits every URL that a page leads a browser to", async () => {
   const messages = await server.hot();
   const urls = [...(await server.load()).keys()];
   for (const kind of [/@vite\/client/, /env\.mjs/, /\/deps\//, /html-proxy/, /texture\.bin/, /logo\.png\?import/]) assert.ok(urls.some(url => kind.test(url)), `${kind} in ${urls}`);
-  writeFileSync(join(project, "ui/format.js"), "export const format = String;");
-  await server.changed({ changed: ["ui/format.js"] });
+  await server.save("ui/format.js", "export const format = String;");
   await eventually(() => assert.equal(messages.shift()?.type, "full-reload"));
   urls.push(...(await server.load()).keys(), await server.hotUrl());
   assert.deepEqual(urls.filter(url => !isAdmitted(url)), []);
@@ -262,12 +261,11 @@ const moduleOf = ({ modules }, name) => modules.find(({ url }) => url.endsWith(n
 
 test("the development view is there before the app starts, the same for every app and every revision of its page", async () => {
   const project = createProject();
-  const { changed } = await start(project);
+  const { save } = await start(project);
   const document = viewDocument(project);
   assert.match(document, /^<!doctype html>/);
   assert.doesNotMatch(document, /Checkout/);
-  writeFileSync(join(project, "ui/index.html"), "<title>Orders</title>");
-  await changed({ changed: ["ui/index.html"] });
+  await save("ui/index.html", "<title>Orders</title>");
   assert.equal(viewDocument(project), document);
 
   const other = createProject();
@@ -294,12 +292,11 @@ test("a view first reads the page with every module it runs, which call the app 
 
 test("a view waits for a change, and gets Vite's update with the module that changed", async () => {
   const project = createProject();
-  const { view, changed } = await start(project);
+  const { view, save } = await start(project);
   const first = await view("at=");
   const next = view(`at=${first.at}`);
   assert.equal(await Promise.race([next, sleep(500, "waits")]), "waits");
-  writeFileSync(join(project, "ui/styles.css"), "output { color: rebeccapurple; }");
-  await changed({ changed: ["ui/styles.css"] });
+  await save("ui/styles.css", "output { color: rebeccapurple; }");
   const { at, page, modules, payloads } = await next;
   assert.equal(page, undefined);
   assert.equal(updates(payloads)[0]?.path, "/styles.css");
@@ -311,10 +308,9 @@ test("a module that accepts its update runs again with those between it and the 
   const project = createProject();
   writeFileSync(join(project, "ui/format.js"), 'export { format } from "./words.js";\nimport.meta.hot?.accept();');
   writeFileSync(join(project, "ui/words.js"), "export const format = String;");
-  const { view, changed } = await start(project);
+  const { view, save } = await start(project);
   const { at } = await view("at=");
-  writeFileSync(join(project, "ui/words.js"), "export const format = Number;");
-  await changed({ changed: ["ui/words.js"] });
+  await save("ui/words.js", "export const format = Number;");
   const { page, modules, payloads } = await view(`at=${at}`);
   assert.equal(page, undefined);
   assert.equal(updates(payloads)[0]?.acceptedPath, "/format.js");
@@ -324,16 +320,14 @@ test("a module that accepts its update runs again with those between it and the 
 
 test("a change that no module accepts starts the page over, with the modules that a view already has", async () => {
   const project = createProject();
-  const { view, changed } = await start(project);
+  const { view, save } = await start(project);
   const first = await view("at=");
-  writeFileSync(join(project, "ui/main.js"), `${readFileSync(join(project, "ui/main.js"), "utf8")}\nself.changed = true;`);
-  await changed({ changed: ["ui/main.js"] });
+  await save("ui/main.js", `${readFileSync(join(project, "ui/main.js"), "utf8")}\nself.changed = true;`);
   const second = await view(`at=${first.at}`);
   assert.match(second.page.html, /<title>Checkout<\/title>/);
   assert.deepEqual(second.modules.filter(({ code }) => code !== undefined).map(({ url }) => url), ["/main.js"]);
 
-  writeFileSync(join(project, "ui/index.html"), readFileSync(join(project, "ui/index.html"), "utf8").replace("Checkout", "Orders"));
-  await changed({ changed: ["ui/index.html"] });
+  await save("ui/index.html", readFileSync(join(project, "ui/index.html"), "utf8").replace("Checkout", "Orders"));
   const third = await view(`at=${second.at}`);
   assert.match(third.page.html, /<title>Orders<\/title>/);
 
@@ -346,10 +340,9 @@ test("a change that no module accepts starts the page over, with the modules tha
 
 test("a view shows why the source does not load, keeps the page that did, and gets the update once it loads again", async () => {
   const project = createProject();
-  const { view, changed } = await start(project);
+  const { view, save } = await start(project);
   const { at } = await view("at=");
-  writeFileSync(join(project, "ui/styles.css"), "output { background: url('./texture.bin');");
-  await changed({ changed: ["ui/styles.css"] });
+  await save("ui/styles.css", "output { background: url('./texture.bin');");
   const broken = await view(`at=${at}`);
   assert.match(broken.error, /styles\.css/);
   assert.equal(broken.page, undefined);
@@ -357,8 +350,7 @@ test("a view shows why the source does not load, keeps the page that did, and ge
   assert.match(opened.page.html, /<title>Checkout<\/title>/);
   assert.match(opened.error, /styles\.css/);
 
-  writeFileSync(join(project, "ui/styles.css"), "output { color: rebeccapurple; }");
-  await changed({ changed: ["ui/styles.css"] });
+  await save("ui/styles.css", "output { color: rebeccapurple; }");
   const fixed = await view(`at=${broken.at}`);
   assert.equal(fixed.error, undefined);
   assert.equal(fixed.page, undefined);
@@ -370,12 +362,11 @@ test("a view that opens on source that never loaded gets the page with the fix",
   const project = createProject();
   writeFileSync(join(project, "ui/main.js"), 'import "./tax.ts";');
   writeFileSync(join(project, "ui/tax.ts"), "export const = 0.2;");
-  const { view, changed } = await start(project);
+  const { view, save } = await start(project);
   const { at, page, error } = await view("at=");
   assert.equal(page, undefined);
   assert.match(error, /tax\.ts/);
-  writeFileSync(join(project, "ui/tax.ts"), "export const rate: number = 0.2;");
-  await changed({ changed: ["ui/tax.ts"] });
+  await save("ui/tax.ts", "export const rate: number = 0.2;");
   const fixed = await view(`at=${at}`);
   assert.equal(fixed.error, undefined);
   assert.match(fixed.page.html, /<title>Checkout<\/title>/);
@@ -387,10 +378,9 @@ test("a view outlives a restart of Vite and of the page server", async () => {
   const server = await start(project);
   const { at } = await server.view("at=");
   const held = server.view(`at=${at}`);
-  writeFileSync(join(project, "vite.config.ts"), `import { defineConfig } from "vite";
+  await server.save("vite.config.ts", `import { defineConfig } from "vite";
 import { holon } from "holon-ui/vite";
 export default defineConfig({ plugins: [holon(), { name: "stage", transformIndexHtml: () => [{ tag: "meta", attrs: { name: "stage", content: "restarted" } }] }] });`);
-  await server.changed({ changed: ["vite.config.ts"] });
   const woken = await Promise.race([held, sleep(10_000, undefined, { ref: false })]);
   assert.ok(woken, "a restart ends the wait, because the view waits for a server that is gone");
   const restarted = await server.view(`at=${woken.at}`);
@@ -411,7 +401,7 @@ test("what a page sends on import.meta.hot reaches Vite's plugins, and gets a vi
   writeFileSync(join(project, "vite.config.ts"), `import { defineConfig } from "vite";
 import { holon } from "holon-ui/vite";
 export default defineConfig({ plugins: [holon(), { name: "till", configureServer: ({ environments }) => environments.mcp.hot.on("till:count", (coins, client) => client.send("till:counted", coins.length)) }] });`);
-  const { view, changed } = await start(project);
+  const { view, save } = await start(project);
   const { at } = await view("at=");
   const send = payload => view(`send=${encodeURIComponent(JSON.stringify(payload))}`);
   // What Vite's module runner sends to load a module, where its messages go straight to the server.
@@ -419,8 +409,7 @@ export default defineConfig({ plugins: [holon(), { name: "till", configureServer
   await send({ type: "custom", event: "till:count", data: ["penny", "dime"] });
   const { payloads } = await view(`at=${at}`);
   assert.deepEqual(payloads, [{ type: "custom", event: "till:counted", data: 2 }]);
-  writeFileSync(join(project, "ui/styles.css"), "output { color: rebeccapurple; }");
-  await changed({ changed: ["ui/styles.css"] });
+  await save("ui/styles.css", "output { color: rebeccapurple; }");
   const all = await eventually(async () => {
     const update = await view(`at=${at}`);
     assert.notEqual(updates(update.payloads).length, 0);
