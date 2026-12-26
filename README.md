@@ -93,7 +93,7 @@ Inside a host, the page can't answer. The host asks the person if it can, and ot
 
 ## Work that outlives the page
 
-A function declared with `task` starts work that goes on if the person leaves. With `start`, the page gets the task's id right away:
+A function declared with `task` has `start`. The page gets the task's id right away, and the work goes on if the person leaves:
 
 ```ts
 const { app, view } = await connect();
@@ -105,7 +105,7 @@ if (!view) {
 }
 ```
 
-With the id, the page can come back for the result, for as long as the app keeps it:
+With the id, the same person can come back for the result:
 
 ```ts
 if (!view) {
@@ -118,7 +118,7 @@ if (!view) {
 }
 ```
 
-`app.exportOrders({ store: "sf" })` starts the work too, and waits for its result. A function without `task` has no `start`:
+`app.exportOrders({ store: "sf" })` still waits for the result. A function without `task` has no `start`:
 
 ```ts
 await app.placeOrder.start({ store: "sf", sku: "mug" });
@@ -128,17 +128,17 @@ await app.placeOrder.start({ store: "sf", sku: "mug" });
 `result()` and `status()` throw a `ToolCallError` when the work failed, and `TaskCancelled` when it was cancelled:
 
 ```ts
-import { TaskCancelled } from "holon-ui/runtime";
+import { TaskCancelled, ToolCallError } from "holon-ui/runtime";
 
 try {
   show(await run.result());
 } catch (error) {
-  if (!(error instanceof TaskCancelled)) throw error;
-  localStorage.removeItem("export");
+  if (error instanceof TaskCancelled || error instanceof ToolCallError) localStorage.removeItem("export");
+  throw error;
 }
 ```
 
-Tasks, `watch` and events are for web pages. A host relays only plain calls, so inside one `app` has none of the three, and the types make you check `view` first. A function with `task` refuses a plain call from a host that does not support tasks.
+Tasks, `watch` and events are for web pages. A host relays only plain calls, so inside one `app` has none of the three, and the types make you check `view` first.
 
 ## Answers that stay current
 
