@@ -51,8 +51,9 @@ function fromHost(message: Message) {
   if (method === undefined) {
     const [of, own] = JSON.parse(String(id));
     if (of === 0) {
-      replies.get(own)?.(message);
+      const reply = replies.get(own);
       replies.delete(own);
+      if (typeof reply === "function") reply(message);
     } else if (of === run) toPage({ ...message, id: own });
     return;
   }
