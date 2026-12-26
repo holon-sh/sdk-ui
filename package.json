@@ -31,8 +31,7 @@
     "holon-ui-dev": "dist/dev.js"
   },
   "files": [
-    "dist",
-    "README.md"
+    "dist"
   ],
   "scripts": {
     "prepack": "tsc",
