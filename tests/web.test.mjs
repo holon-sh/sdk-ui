@@ -10,6 +10,7 @@ import { connect, ToolCallError } from "holon-ui/runtime";
 const identity = { name: "example.com/checkout", version: "1" };
 const order = { input: z.strictObject({ id: z.string() }), output: z.object({ total: z.number() }) };
 const empty = async () => ({ content: [] });
+const task = { taskId: "purge-1", createdAt: "2026-12-25T00:00:00Z", lastUpdatedAt: "2026-12-25T00:00:00Z", ttlMs: null };
 
 // Serves an MCP server at /mcp on a local origin, and returns the origin.
 async function serve(t, factory) {
@@ -124,16 +125,21 @@ test("an agent's call to an app tool returns its output, fails as the tool did, 
   const connect = await page(t, {
     text_only: [{}, async () => ({ content: [{ type: "text", text: "plain" }] })],
     broken: [{}, async () => ({ isError: true, content: [{ type: "text", text: "out of stock" }] })],
+    pack: [{}, async () => ({ resultType: "task", status: "working", ...task, taskId: "1" })],
+    lose: [{}, async () => ({ resultType: "task", status: "working", ...task, taskId: "2" })],
     slow: [{}, ({ mcpReq: { signal } }) => new Promise(resolve => { started(); signal.addEventListener("abort", () => resolve({ content: [] })); })],
-  });
+  }, { marks: { tasks: { pack: true, lose: true } }, register: server => server.server.setRequestHandler("tasks/get", { params: z.object({ taskId: z.string() }) }, async ({ taskId }) =>
+    ({ ...task, taskId, status: "completed", result: { isError: taskId === "2", content: [], structuredContent: { parcel: taskId } } })) });
   const { registered, until } = modelContext(t);
   await connect();
-  await until("get_order", "text_only", "broken", "slow");
+  await until("get_order", "text_only", "broken", "slow", "pack", "lose");
   const execute = (name, input = {}, signal = new AbortController().signal) => registered.get(name).tool.execute(input, { signal });
 
   assert.deepEqual(await execute("get_order", { id: "abcd" }), { total: 4 });
   assert.deepEqual(await execute("text_only"), [{ type: "text", text: "plain" }]);
   await assert.rejects(execute("broken"), ToolCallError);
+  assert.deepEqual(await execute("pack"), { parcel: "1" });
+  await assert.rejects(execute("lose"), ToolCallError);
 
   const cancel = new AbortController();
   const begun = new Promise(resolve => { started = resolve; });
@@ -197,7 +203,6 @@ test("a tool's question for a yes or no or for one text goes to the person once,
 });
 
 test("starting a function as a task asks the person first, as calling it does, and the page can come back for the result", async t => {
-  const task = { taskId: "purge-1", createdAt: "2026-12-25T00:00:00Z", lastUpdatedAt: "2026-12-25T00:00:00Z", ttlMs: null };
   const connect = await page(t, {
     purge: [{}, async ({ mcpReq: { inputResponses } }) => !inputResponses ? inputRequired({ inputRequests: { answer: inputRequired.elicit({ message: "Purge the orders?" }) } })
       : acceptedContent(inputResponses, "answer") ? { resultType: "task", status: "working", ...task }

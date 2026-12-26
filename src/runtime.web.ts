@@ -2,7 +2,7 @@
 // The page calls its app over HTTP, and the browser's agent, if any, learns every tool through WebMCP, because nothing
 // else tells it about them. https://webmachinelearning.github.io/webmcp/#dom-document-modelcontext
 import { Client, getDisplayName, StreamableHTTPClientTransport, type Tool, type ToolAnnotations } from "@modelcontextprotocol/client";
-import { bindApps, ToolCallError, type AppClient, type ElicitHandler, type EndpointBinding, type Identity, type ToolCallOptions, type Untyped } from "holon-sh/runtime";
+import { bindApps, ToolCallError, type AppClient, type DetailedTask, type ElicitHandler, type EndpointBinding, type Identity, type Startable, type ToolCallOptions, type ToolResult, type Untyped } from "holon-sh/runtime";
 import { validate, type AnyPageTool, type Runtime } from "./page.js";
 
 export { bindApps, TaskCancelled, ToolCallError } from "holon-sh/runtime";
@@ -85,7 +85,14 @@ function serverTool(own: string, client: AppClient<Untyped>, tool: Tool): ModelC
     name: tool.name, title: tool.title ?? tool.annotations?.title, description: tool.description || getDisplayName(tool),
     inputSchema: tool.inputSchema, outputSchema: tool.outputSchema, annotations: hints(tool.annotations),
     execute: async (input, { signal }) => {
-      const result = await client.tools.call({ name: tool.name, arguments: input }, { signal });
+      const call = { name: tool.name, arguments: input }, options = { signal };
+      const { task } = (client as Partial<Record<string, Partial<Startable<object, unknown>>>>)[tool.name] ?? {};
+      let result = task ? await client.tasks.start(call, options) : await client.tools.call(call, options);
+      if (result.resultType === "task") {
+        // WebMCP has no tasks, so the agent's call lasts until the task has ended, and throws if it failed.
+        await task?.(result.taskId).result(options);
+        ({ result } = await client.tasks.get(result.taskId, options) as DetailedTask & { result: ToolResult<unknown> });
+      }
       // An agent can only supply arguments, so it cannot answer a question the server asks back.
       if (result.resultType === "input_required" || result.isError) throw new ToolCallError(own, tool.name, result);
       return result.structuredContent ?? result.content;

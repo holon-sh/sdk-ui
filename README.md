@@ -138,7 +138,7 @@ try {
 }
 ```
 
-Tasks, `watch` and events are for web pages. A host relays only plain calls, so inside one `app` has none of the three, and the types make you check `view` first. A function with `task` refuses a plain call from a host that does not support tasks.
+Tasks, `watch` and events are for web pages. A host relays only plain calls, so inside one `app` has none of the three, and the types make you check `view` first. A call of a function with `task` works there only if the host waits for the task itself. A host that does not support tasks is refused before the work starts.
 
 ## Answers that stay current
 
