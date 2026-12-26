@@ -7,7 +7,7 @@ import type { BaseContext, CallToolResult, StandardSchemaV1 } from "@modelcontex
 import { bindApps, ToolCallError, type ToolSession, type Untyped } from "holon-sh/runtime";
 import { validate, type AnyPageTool, type Opened, type Runtime } from "./page.js";
 
-export { bindApps, NotATask, TaskCancelled, TaskGone, TaskInterrupted, TaskLimitError, TaskTimedOut, ToolCallError } from "holon-sh/runtime";
+export { bindApps, TaskCancelled, ToolCallError } from "holon-sh/runtime";
 
 // An App that stops reporting its size when it closes. ext-apps (2.2.0) goes on watching the document, and each new
 // size is a notification the closed transport rejects, with nobody to catch it. Its observer stops without cancelling
