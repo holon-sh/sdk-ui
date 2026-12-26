@@ -31,8 +31,7 @@
     "holon-ui-dev": "dist/dev.js"
   },
   "files": [
-    "dist",
-    "README.md"
+    "dist"
   ],
   "scripts": {
     "prepack": "tsc",
@@ -41,7 +40,7 @@
   "dependencies": {
     "@mixmark-io/domino": "^2.3.0",
     "@modelcontextprotocol/client": "^2.6.0",
-    "holon-sh": "^0.0.1-dev.131",
+    "holon-sh": "^0.0.1-dev.138",
     "turndown": "^7.2.5"
   },
   "peerDependencies": {

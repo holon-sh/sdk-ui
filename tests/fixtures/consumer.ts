@@ -1,4 +1,4 @@
-import { TaskInterrupted, type Connect, type ElicitHandler, type Task, type ToolCallOptions } from "holon-ui/runtime";
+import { TaskCancelled, type Connect, type ElicitHandler, type Task, type ToolCallOptions } from "holon-ui/runtime";
 import type { File } from "holon-ui/ext/files";
 import { z } from "zod";
 
@@ -48,7 +48,7 @@ if (view) {
   // @ts-expect-error A host relays no tasks.
   void app.count_orders.start();
   // @ts-expect-error Nor the notices that a watched read listens for.
-  void app.get_order.watch({ orderId: "own" }, () => {});
+  void app.get_order.watch({ orderId: "own" });
   // @ts-expect-error Nor events.
   void app.events;
 } else {
@@ -57,15 +57,13 @@ if (view) {
   const elicit: ElicitHandler = () => ({ action: "decline" });
   void app.get_order({ orderId: "own" }, { elicit } satisfies ToolCallOptions);
   const run: Task<string> = await app.count_orders.start({}, { elicit });
-  const state = await app.count_orders.task(run.id).status().catch(error => { if (error instanceof TaskInterrupted) return undefined; throw error; });
+  const state = await app.count_orders.task(run.id).status().catch(error => { if (error instanceof TaskCancelled) return undefined; throw error; });
   if (state?.done) state.value.trim();
   // @ts-expect-error A task that has not ended has no value.
   if (state && !state.done) state.value;
-  // @ts-expect-error Only a function declared with task: true can be started.
+  // @ts-expect-error Only a function declared with task can be started.
   void app.get_order.start({ orderId: "own" });
-  void app.get_order.watch({ orderId: "own" }, order => { order.total.toFixed(); }, { signal: new AbortController().signal });
-  // @ts-expect-error Only a function declared with app.fn.read can be watched.
-  void app.count_orders.watch({}, () => {});
+  for await (const order of app.get_order.watch({ orderId: "own" }, { signal: new AbortController().signal })) order.total.toFixed();
   for await (const { data } of await app.events.subscribe("order_placed", { store: "sf" })) data.sku.trim();
 }
 const call = await opened;
