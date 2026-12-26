@@ -143,11 +143,11 @@ Tasks, `watch` and events are for web pages. A host relays only plain calls, so 
 
 ## Answers that stay current
 
-A function declared with `app.fn.read` has `watch`. It calls back with the answer, and again each time the answer changes, until its signal aborts:
+A function declared with `app.fn.read` has `watch`. It gives its answers to loop over, the first at once and another each time the answer changes, until its signal aborts. While the app is away, the loop waits:
 
 ```ts
 if (view) render(await app.orders({ store: "sf" }));
-else await app.orders.watch({ store: "sf" }, render, { signal });
+else for await (const orders of app.orders.watch({ store: "sf" }, { signal })) render(orders);
 ```
 
 ## Events

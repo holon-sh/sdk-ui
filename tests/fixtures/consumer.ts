@@ -48,7 +48,7 @@ if (view) {
   // @ts-expect-error A host relays no tasks.
   void app.count_orders.start();
   // @ts-expect-error Nor the notices that a watched read listens for.
-  void app.get_order.watch({ orderId: "own" }, () => {});
+  void app.get_order.watch({ orderId: "own" });
   // @ts-expect-error Nor events.
   void app.events;
 } else {
@@ -63,9 +63,7 @@ if (view) {
   if (state && !state.done) state.value;
   // @ts-expect-error Only a function declared with task: true can be started.
   void app.get_order.start({ orderId: "own" });
-  void app.get_order.watch({ orderId: "own" }, order => { order.total.toFixed(); }, { signal: new AbortController().signal });
-  // @ts-expect-error Only a function declared with app.fn.read can be watched.
-  void app.count_orders.watch({}, () => {});
+  for await (const order of app.get_order.watch({ orderId: "own" }, { signal: new AbortController().signal })) order.total.toFixed();
   for await (const { data } of await app.events.subscribe("order_placed", { store: "sf" })) data.sku.trim();
 }
 const call = await opened;
