@@ -20,6 +20,8 @@ export const connect: Runtime = async ({ identity, own, contract, endpoint }, { 
   // Aborting the lifetime unregisters every tool. https://webmachinelearning.github.io/webmcp/#dom-modelcontext-registertool
   if (context) {
     const { signal } = lifetime;
+    // An agent gets results as MCP has them, so its client doesn't know what the app's functions return.
+    const agent = bindApps(identity, { [own]: contract && { ...contract, returns: {} } }, { [own]: binding })[own];
     const register = (tool: ModelContextTool) => context.registerTool(tool, { signal }).catch(error => console.warn(`WebMCP did not accept the tool ${tool.name}:`, error));
     for (const [name, tool] of Object.entries<AnyPageTool>(tools)) void register(pageTool(name, tool));
     void agentTools(identity, binding, signal).then(
@@ -35,7 +37,7 @@ export const connect: Runtime = async ({ identity, own, contract, endpoint }, { 
           if (visibility != null && (!Array.isArray(visibility) || !visibility.includes("model"))) continue;
           // Nor is a tool offered whose server lists its files anyway.
           if (JSON.stringify(tool.inputSchema).includes('"x-mcp-file":')) continue;
-          void register(serverTool(own, client, tool));
+          void register(serverTool(own, agent, tool));
         }
       },
       error => signal.aborted || console.warn(`Could not list the tools of ${own} for WebMCP:`, error),
@@ -85,6 +87,12 @@ function serverTool(own: string, client: AppClient<Untyped>, tool: Tool): ModelC
     name: tool.name, title: tool.title ?? tool.annotations?.title, description: tool.description || getDisplayName(tool),
     inputSchema: tool.inputSchema, outputSchema: tool.outputSchema, annotations: hints(tool.annotations),
     execute: async (input, { signal }) => {
+      const run = Reflect.get(client, tool.name);
+      if (run?.task) {
+        // WebMCP has no tasks, so the agent's call lasts until the task has ended.
+        const ended = await run(input, { signal });
+        return tool.outputSchema ? ended : ended.content;
+      }
       const result = await client.tools.call({ name: tool.name, arguments: input }, { signal });
       // An agent can only supply arguments, so it cannot answer a question the server asks back.
       if (result.resultType === "input_required" || result.isError) throw new ToolCallError(own, tool.name, result);

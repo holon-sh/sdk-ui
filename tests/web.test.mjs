@@ -10,6 +10,7 @@ import { connect, ToolCallError } from "holon-ui/runtime";
 const identity = { name: "example.com/checkout", version: "1" };
 const order = { input: z.strictObject({ id: z.string() }), output: z.object({ total: z.number() }) };
 const empty = async () => ({ content: [] });
+const task = { taskId: "purge-1", createdAt: "2026-12-25T00:00:00Z", lastUpdatedAt: "2026-12-25T00:00:00Z", ttlMs: null };
 
 // Serves an MCP server at /mcp on a local origin, and returns the origin.
 async function serve(t, factory) {
@@ -39,7 +40,7 @@ async function page(t, tools = {}, { register = () => {}, origin, marks } = {}) 
   });
   globalThis.location = { origin };
   t.after(() => { delete globalThis.location; });
-  const contract = { tools: Object.keys(served).map(name => ({ name, inputSchema: { type: "object" }, ...(name === "get_order" && { outputSchema: z.toJSONSchema(order.output) }) })), ...marks };
+  const contract = { tools: Object.entries(served).map(([name, [{ outputSchema }]]) => ({ name, inputSchema: { type: "object" }, ...(outputSchema && { outputSchema: z.toJSONSchema(outputSchema) }) })), ...marks };
   return async options => {
     const connected = await connect({ identity, own: "checkout", contract, endpoint: "/mcp" }, options);
     t.after(() => connected.close());
@@ -121,19 +122,32 @@ test("an agent is offered what the app lists for a client without files, and no 
 
 test("an agent's call to an app tool returns its output, fails as the tool did, and stops when cancelled", async t => {
   let started;
+  const read = [];
   const connect = await page(t, {
     text_only: [{}, async () => ({ content: [{ type: "text", text: "plain" }] })],
     broken: [{}, async () => ({ isError: true, content: [{ type: "text", text: "out of stock" }] })],
+    pack: [{ outputSchema: z.object({ result: z.number() }) }, async () => ({ ...task, resultType: "task", status: "working", taskId: "pack" })],
+    empty_bin: [{}, async () => ({ ...task, resultType: "task", status: "working", taskId: "empty_bin" })],
+    lose: [{}, async () => ({ ...task, resultType: "task", status: "working", taskId: "lose" })],
     slow: [{}, ({ mcpReq: { signal } }) => new Promise(resolve => { started(); signal.addEventListener("abort", () => resolve({ content: [] })); })],
+  }, {
+    marks: { tasks: { pack: true, empty_bin: true, lose: true }, returns: { pack: "value", empty_bin: "void", lose: "void" } },
+    register: server => server.server.setRequestHandler("tasks/get", { params: z.object({ taskId: z.string() }) }, async ({ taskId }) => {
+      assert.ok(!read.includes(taskId), "a task that has ended is read once");
+      read.push(taskId);
+      return { ...task, taskId, status: "completed", result: { content: [], ...(taskId === "pack" && { structuredContent: { result: 3 } }), isError: taskId === "lose" } };
+    }),
   });
   const { registered, until } = modelContext(t);
   await connect();
-  await until("get_order", "text_only", "broken", "slow");
+  await until("get_order", "text_only", "broken", "slow", "pack", "empty_bin", "lose");
   const execute = (name, input = {}, signal = new AbortController().signal) => registered.get(name).tool.execute(input, { signal });
 
   assert.deepEqual(await execute("get_order", { id: "abcd" }), { total: 4 });
   assert.deepEqual(await execute("text_only"), [{ type: "text", text: "plain" }]);
   await assert.rejects(execute("broken"), ToolCallError);
+  assert.deepEqual([await execute("pack"), await execute("empty_bin")], [{ result: 3 }, []]);
+  await assert.rejects(execute("lose"), ToolCallError);
 
   const cancel = new AbortController();
   const begun = new Promise(resolve => { started = resolve; });
@@ -197,7 +211,6 @@ test("a tool's question for a yes or no or for one text goes to the person once,
 });
 
 test("starting a function as a task asks the person first, as calling it does, and the page can come back for the result", async t => {
-  const task = { taskId: "purge-1", createdAt: "2026-12-25T00:00:00Z", lastUpdatedAt: "2026-12-25T00:00:00Z", ttlMs: null };
   const connect = await page(t, {
     purge: [{}, async ({ mcpReq: { inputResponses } }) => !inputResponses ? inputRequired({ inputRequests: { answer: inputRequired.elicit({ message: "Purge the orders?" }) } })
       : acceptedContent(inputResponses, "answer") ? { resultType: "task", status: "working", ...task }
