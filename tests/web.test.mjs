@@ -40,7 +40,7 @@ async function page(t, tools = {}, { register = () => {}, origin, marks } = {}) 
   });
   globalThis.location = { origin };
   t.after(() => { delete globalThis.location; });
-  const contract = { tools: Object.keys(served).map(name => ({ name, inputSchema: { type: "object" }, ...(name === "get_order" && { outputSchema: z.toJSONSchema(order.output) }) })), ...marks };
+  const contract = { tools: Object.entries(served).map(([name, [{ outputSchema }]]) => ({ name, inputSchema: { type: "object" }, ...(outputSchema && { outputSchema: z.toJSONSchema(outputSchema) }) })), ...marks };
   return async options => {
     const connected = await connect({ identity, own: "checkout", contract, endpoint: "/mcp" }, options);
     t.after(() => connected.close());
@@ -122,23 +122,31 @@ test("an agent is offered what the app lists for a client without files, and no 
 
 test("an agent's call to an app tool returns its output, fails as the tool did, and stops when cancelled", async t => {
   let started;
+  const read = [];
   const connect = await page(t, {
     text_only: [{}, async () => ({ content: [{ type: "text", text: "plain" }] })],
     broken: [{}, async () => ({ isError: true, content: [{ type: "text", text: "out of stock" }] })],
-    pack: [{}, async () => ({ resultType: "task", status: "working", ...task, taskId: "1" })],
-    lose: [{}, async () => ({ resultType: "task", status: "working", ...task, taskId: "2" })],
+    pack: [{ outputSchema: z.object({ result: z.number() }) }, async () => ({ ...task, resultType: "task", status: "working", taskId: "pack" })],
+    empty_bin: [{}, async () => ({ ...task, resultType: "task", status: "working", taskId: "empty_bin" })],
+    lose: [{}, async () => ({ ...task, resultType: "task", status: "working", taskId: "lose" })],
     slow: [{}, ({ mcpReq: { signal } }) => new Promise(resolve => { started(); signal.addEventListener("abort", () => resolve({ content: [] })); })],
-  }, { marks: { tasks: { pack: true, lose: true } }, register: server => server.server.setRequestHandler("tasks/get", { params: z.object({ taskId: z.string() }) }, async ({ taskId }) =>
-    ({ ...task, taskId, status: "completed", result: { isError: taskId === "2", content: [], structuredContent: { parcel: taskId } } })) });
+  }, {
+    marks: { tasks: { pack: true, empty_bin: true, lose: true }, returns: { pack: "value", empty_bin: "void", lose: "void" } },
+    register: server => server.server.setRequestHandler("tasks/get", { params: z.object({ taskId: z.string() }) }, async ({ taskId }) => {
+      assert.ok(!read.includes(taskId), "a task that has ended is read once");
+      read.push(taskId);
+      return { ...task, taskId, status: "completed", result: { content: [], ...(taskId === "pack" && { structuredContent: { result: 3 } }), isError: taskId === "lose" } };
+    }),
+  });
   const { registered, until } = modelContext(t);
   await connect();
-  await until("get_order", "text_only", "broken", "slow", "pack", "lose");
+  await until("get_order", "text_only", "broken", "slow", "pack", "empty_bin", "lose");
   const execute = (name, input = {}, signal = new AbortController().signal) => registered.get(name).tool.execute(input, { signal });
 
   assert.deepEqual(await execute("get_order", { id: "abcd" }), { total: 4 });
   assert.deepEqual(await execute("text_only"), [{ type: "text", text: "plain" }]);
   await assert.rejects(execute("broken"), ToolCallError);
-  assert.deepEqual(await execute("pack"), { parcel: "1" });
+  assert.deepEqual([await execute("pack"), await execute("empty_bin")], [{ result: 3 }, []]);
   await assert.rejects(execute("lose"), ToolCallError);
 
   const cancel = new AbortController();
