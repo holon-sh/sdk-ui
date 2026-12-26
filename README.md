@@ -52,6 +52,29 @@ greeting.toFixed();
 // error TS2551: Property 'toFixed' does not exist on type 'string'. Did you mean 'fixed'?
 ```
 
+## When a call fails
+
+Throw a `ToolError` to tell the page what went wrong. Any other error stays in your app's logs:
+
+```ts
+throw new ToolError(`There is no item ${sku}.`, { data: { code: "not_found" } });
+```
+
+The page catches a `ToolCallError` with the same message and data:
+
+```ts
+import { ToolCallError } from "#holon-ui";
+
+try {
+  await app.tools.stock({ sku });
+} catch (error) {
+  if (!(error instanceof ToolCallError)) throw error;
+  status.value = error.message; // There is no item nope.
+  const { code } = (error.data ?? {}) as { code?: string };
+  if (code === "not_found") form.reset();
+}
+```
+
 ## Tools that run in the page
 
 A page can define its own tools for an AI agent to use, such as selecting shapes on a board the person is looking at. `connect` offers them to whichever agent is present, the host's agent or the browser's:
