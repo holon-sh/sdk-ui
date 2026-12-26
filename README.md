@@ -108,11 +108,12 @@ if (!view) {
 With the id, the same person can come back for the result, for an hour after the work ends:
 
 ```ts
-if (!view) {
-  const run = app.exportOrders.task(localStorage.getItem("export")!);
+const saved = localStorage.getItem("export");
+if (!view && saved) {
+  const run = app.exportOrders.task(saved);
   const state = await run.status(); // asks once, without waiting
   if (state.done) show(state.value);
-  else showProgress(state.message);
+  else show("The export is still running.");
 
   await run.cancel(); // asks the work to stop
 }
@@ -125,17 +126,17 @@ await app.placeOrder.start({ store: "sf", sku: "mug" });
 // error TS2339: Property 'start' does not exist on type '...'.
 ```
 
-`result()` and `status()` throw a `ToolCallError` when the function failed, and an error of their own when the task ended without an answer:
+`result()` and `status()` throw a `ToolCallError` when the function failed. They throw a `TaskEnded` when the task has no answer and never will have one. Its message says why, for example "the task was cancelled":
 
 ```ts
-import { TaskCancelled, TaskGone, TaskInterrupted } from "holon-ui/runtime";
+import { TaskEnded } from "holon-ui/runtime";
 
 try {
   show(await run.result());
 } catch (error) {
-  if (error instanceof TaskInterrupted) offerRetry(); // a crash or a deploy cut it, or it ran for too long
-  else if (error instanceof TaskCancelled || error instanceof TaskGone) localStorage.removeItem("export");
-  else throw error;
+  if (!(error instanceof TaskEnded)) throw error;
+  localStorage.removeItem("export");
+  if (!error.cancelled) offerRetry(error.message);
 }
 ```
 

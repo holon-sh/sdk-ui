@@ -1,4 +1,4 @@
-import { TaskInterrupted, type Connect, type ElicitHandler, type Task, type ToolCallOptions } from "holon-ui/runtime";
+import { TaskEnded, type Connect, type ElicitHandler, type Task, type ToolCallOptions } from "holon-ui/runtime";
 import type { File } from "holon-ui/ext/files";
 import { z } from "zod";
 
@@ -57,7 +57,7 @@ if (view) {
   const elicit: ElicitHandler = () => ({ action: "decline" });
   void app.get_order({ orderId: "own" }, { elicit } satisfies ToolCallOptions);
   const run: Task<string> = await app.count_orders.start({}, { elicit });
-  const state = await app.count_orders.task(run.id).status().catch(error => { if (error instanceof TaskInterrupted) return undefined; throw error; });
+  const state = await app.count_orders.task(run.id).status().catch(error => { if (error instanceof TaskEnded) return undefined; throw error; });
   if (state?.done) state.value.trim();
   // @ts-expect-error A task that has not ended has no value.
   if (state && !state.done) state.value;
