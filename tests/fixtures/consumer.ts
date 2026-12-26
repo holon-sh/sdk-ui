@@ -1,5 +1,5 @@
 import { TaskCancelled, type Connect, type ElicitHandler, type Task, type ToolCallOptions } from "holon-ui/runtime";
-import type { File } from "holon-ui/ext/files";
+import type { File } from "holon-ui/files";
 import { z } from "zod";
 
 declare const connect: Connect<{
