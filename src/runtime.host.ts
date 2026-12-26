@@ -4,7 +4,7 @@
 // https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx#standard-mcp-messages
 import { App } from "@modelcontextprotocol/ext-apps";
 import type { BaseContext, CallToolResult, StandardSchemaV1 } from "@modelcontextprotocol/client";
-import { bindApps, ToolCallError, type ToolSession, type Untyped } from "holon-sh/runtime";
+import { bindApps, type ToolSession, type Untyped } from "holon-sh/runtime";
 import { validate, type AnyPageTool, type Opened, type Runtime } from "./page.js";
 
 export { bindApps, TaskCancelled, ToolCallError } from "holon-sh/runtime";
