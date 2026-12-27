@@ -93,7 +93,7 @@ Inside a host, the page can't answer. The host asks the person if it can, and ot
 
 ## Work that outlives the page
 
-A function declared with `task` has `start`. The page gets the task's id right away, and the work goes on if the person leaves:
+A task declared with `app.task.read` or `app.task.write` has `start`. The page gets the task's id right away, and the work goes on if the person leaves:
 
 ```ts
 const { app, view } = await connect();
@@ -111,38 +111,39 @@ With the id, the same person can come back for the result:
 if (!view) {
   const run = app.exportOrders.task(localStorage.getItem("export")!);
   const state = await run.status(); // asks once, without waiting
-  if (state.done) show(state.value);
-  else showProgress(state.message);
+  if (state.status === "completed") show(state.value);
+  else if (state.status === "working") showProgress(state.message);
+  else localStorage.removeItem("export");
 
   await run.cancel(); // asks the work to stop
 }
 ```
 
-`app.exportOrders({ store: "sf" })` starts the work too, and waits for its result. A function without `task` has no `start`:
+`app.exportOrders({ store: "sf" })` starts the work too, and waits for its result. A function declared with `app.fn` has no `start`:
 
 ```ts
 await app.placeOrder.start({ store: "sf", sku: "mug" });
 // error TS2339: Property 'start' does not exist on type '...'.
 ```
 
-`result()` and `status()` throw a `ToolCallError` when the work failed, and `TaskCancelled` when it was cancelled:
+`status()` resolves to a `TaskState` (`"working"`, `"completed"`, `"failed"`, or `"cancelled"`) without throwing. `result()` throws a `ToolCallError` when the work failed or was cancelled:
 
 ```ts
-import { TaskCancelled, ToolCallError } from "holon-ui/runtime";
+import { ToolCallError } from "holon-ui/runtime";
 
 try {
   show(await run.result());
 } catch (error) {
-  if (error instanceof TaskCancelled || error instanceof ToolCallError) localStorage.removeItem("export");
+  if (error instanceof ToolCallError) localStorage.removeItem("export");
   throw error;
 }
 ```
 
-Tasks, `watch` and events are for web pages. A host relays only plain calls, so inside one `app` has none of the three, and the types make you check `view` first. A call of a function with `task` works there only if the host waits for the task itself. A host that does not support tasks is refused before the work starts.
+Tasks, `watch` and events are for web pages. A host relays only plain calls, so inside one `app` has none of the three, and the types make you check `view` first. A call of a task works there only if the host waits for the task itself. A host that does not support tasks is refused before the work starts.
 
 ## Answers that stay current
 
-A function declared with `app.fn.read` and without `task` has `watch`. It gives its answers to loop over, the first at once and another each time the answer changes, until its signal aborts. While the app is away, the loop waits:
+A function declared with `app.fn.read` has `watch`. It gives its answers to loop over, the first at once and another each time the answer changes, until its signal aborts. While the app is away, the loop waits:
 
 ```ts
 if (view) render(await app.orders({ store: "sf" }));
@@ -151,12 +152,14 @@ else for await (const orders of app.orders.watch({ store: "sf" }, { signal })) r
 
 ## Events
 
-A read that is declared as an event source can be subscribed to. The page gets each new row once:
+An event declared with `app.event` has `now` and `subscribe`. Fetch a starting cursor with `now`, then loop over each new occurrence:
 
 ```ts
 if (!view) {
-  const placed = await app.events.subscribe("orderPlaced", { store: "sf" }, { signal });
-  for await (const { data: order } of placed) notify(`New order: ${order.sku}`);
+  const since = await app.orderPlaced.now({ store: "sf" });
+  for await (const { data: order } of app.orderPlaced.subscribe({ store: "sf" }, { since, signal })) {
+    notify(`New order: ${order.sku}`);
+  }
 }
 ```
 

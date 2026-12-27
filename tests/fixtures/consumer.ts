@@ -1,11 +1,11 @@
-import { TaskCancelled, type Connect, type ElicitHandler, type Task, type ToolCallOptions } from "holon-ui/runtime";
-import type { File } from "holon-ui/files";
+import { ToolCallError, type Connect, type ElicitHandler, type Event, type EventSource, type EventSubscribeOptions, type Task, type TaskState, type ToolCallOptions } from "holon-ui/runtime";
+import type { Accept, File, MaxSize } from "holon-ui/files";
 import { z } from "zod";
 
 declare const connect: Connect<{
-  inputs: { get_order: { orderId: string }; list_orders: { status?: string }; count_orders: {}; upload: { file: File; crop: [number, number] }; tasks: { list: string } };
+  inputs: { get_order: { orderId: string }; list_orders: { status?: string }; count_orders: {}; export_pdf: { orderId: string }; upload: { file: File & Accept<".png"> & MaxSize<1024>; crop: [number, number] }; tasks: { list: string } };
   outputs: { get_order: { total: number }; tasks: { open: number } };
-  returns: { count_orders: "text" };
+  returns: { count_orders: "text"; export_pdf: "file" };
   resources: { "orders://summary": { total: number } };
   subscriptions: { order_placed: { store: string } };
   occurrences: { order_placed: { sku: string } };
@@ -23,6 +23,7 @@ const { app, view, opened } = await connect({
   },
 });
 (await app.get_order({ orderId: "own" })).total.toFixed();
+(await app.export_pdf({ orderId: "own" })).name.trim();
 (await app.resources["orders://summary"].read()).total.toFixed();
 const listed = await app.tools.call({ name: "tasks", arguments: { list: "inbox" } });
 if (listed.resultType === "complete" && !listed.isError) listed.structuredContent.open.toFixed();
@@ -50,21 +51,28 @@ if (view) {
   // @ts-expect-error Nor the notices that a watched read listens for.
   void app.get_order.watch({ orderId: "own" });
   // @ts-expect-error Nor events.
-  void app.events;
+  void app.order_placed;
 } else {
   void app.tools.list();
-  void app.upload({ file: new Blob(["x"]), crop: [0, 1] });
+  void app.upload({ file: new globalThis.File(["x"], "x.png", { type: "image/png" }), crop: [0, 1] });
   const elicit: ElicitHandler = () => ({ action: "decline" });
   void app.get_order({ orderId: "own" }, { elicit } satisfies ToolCallOptions);
   const run: Task<string> = await app.count_orders.start({}, { elicit });
-  const state = await app.count_orders.task(run.id).status().catch(error => { if (error instanceof TaskCancelled) return undefined; throw error; });
-  if (state?.done) state.value.trim();
-  // @ts-expect-error A task that has not ended has no value.
-  if (state && !state.done) state.value;
+  const state: TaskState<string> = await app.count_orders.task(run.id).status();
+  if (state.status === "completed") state.value.trim();
+  // @ts-expect-error Only a completed task has a value.
+  if (state.status !== "completed") state.value;
+  await run.result().catch(error => { if (error instanceof ToolCallError) return ""; throw error; });
   // @ts-expect-error Only a function declared with task can be started.
   void app.get_order.start({ orderId: "own" });
   for await (const order of app.get_order.watch({ orderId: "own" }, { signal: new AbortController().signal })) order.total.toFixed();
-  for await (const { data } of await app.events.subscribe("order_placed", { store: "sf" })) data.sku.trim();
+  const source: EventSource<{ store: string }, { sku: string }> = app.order_placed;
+  const subscribeOptions: EventSubscribeOptions = { since: await source.now({ store: "sf" }) };
+  for await (const event of source.subscribe({ store: "sf" }, subscribeOptions)) {
+    const typed: Event<{ sku: string }> = event;
+    typed.data.sku.trim();
+    typed.cursor.trim();
+  }
 }
 const call = await opened;
 // @ts-expect-error Until narrowed by its tool, the output is not known.

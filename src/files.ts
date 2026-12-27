@@ -1,1 +1,1 @@
-export { downloads, type File } from "holon-sh/files";
+export type { Accept, File, MaxSize } from "holon-sh";
