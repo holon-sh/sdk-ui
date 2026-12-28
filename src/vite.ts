@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import TurndownService from "turndown";
-import type { Plugin } from "vite";
+import { defaultClientConditions, type Plugin } from "vite";
 
 /** The members of a server.json (https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json) that describe the app to a reader of its page. */
 interface ServerDetail {
@@ -146,6 +146,7 @@ export function holon(): Plugin[] {
       environments: {
         mcp: {
           consumer: "client",
+          resolve: { conditions: ["mcp-app", ...defaultClientConditions] },
           build: {
             outDir: "../dist/mcp",
             copyPublicDir: false,
@@ -156,7 +157,6 @@ export function holon(): Plugin[] {
       },
     }),
     applyToEnvironment: ({ name }) => name === "mcp",
-    resolveId: { order: "pre", handler: id => (id === "holon-ui/runtime" ? `${import.meta.dirname}/runtime.host.js` : null) },
     generateBundle: {
       order: "post",
       handler(_, bundle) {

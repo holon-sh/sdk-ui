@@ -282,8 +282,7 @@ test("a view first reads the page with every module it runs, which call the app 
   assert.match(page.html, /<title>Checkout<\/title>[^]*<output id="total">/);
   assert.doesNotMatch(page.html, /src=/);
   assert.ok(page.entries.includes("/main.js"));
-  assert.ok(moduleOf({ modules }, "/runtime.host.js"));
-  assert.equal(moduleOf({ modules }, "/runtime.web.js"), undefined);
+  assert.ok(modules.some(({ code }) => code.includes("ui/initialize")));
   assert.match(moduleOf({ modules }, "/format.js").code, /Total due/, "a dynamic import comes along");
   assert.match(moduleOf({ modules }, "/styles.css").code, /url\(\\?"?data:application\/octet-stream;base64,A{100}/, "a host lets the view load no file");
   assert.ok(modules.length < 25, `${modules.length} modules: holon-ui's dependencies come bundled`);

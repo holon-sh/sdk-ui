@@ -99,23 +99,21 @@ const server = await createServer({
 
 // Vite retries the imports that named a missing file only when that file is added, so a new file has to be told from a changed one.
 const known = new Set(globSync("**/*", { exclude: path => basename(path) === "node_modules" }));
-const change = ({ changed = [], removed = [] }: { changed?: string[]; removed?: string[] }) => {
-  for (const path of changed) {
-    server.watcher.emit(known.has(path) ? "change" : "add", resolve(path));
-    known.add(path);
-  }
-  for (const path of removed) {
-    server.watcher.emit("unlink", resolve(path));
-    known.delete(path);
-  }
-};
 
 // Keeps an idle connection open, because closing one while the platform sends on it would lose the change.
 const control = createControl({ keepAliveTimeout: 0 }, async (request, response) => {
   try {
     const { pathname, searchParams } = new URL(request.url!, "http://localhost");
     if (request.method === "POST" && pathname === "/changed") {
-      change(await json(request) as Parameters<typeof change>[0]);
+      const { changed = [], removed = [] } = await json(request) as { changed?: string[]; removed?: string[] };
+      for (const path of changed) {
+        server.watcher.emit(known.has(path) ? "change" : "add", resolve(path));
+        known.add(path);
+      }
+      for (const path of removed) {
+        server.watcher.emit("unlink", resolve(path));
+        known.delete(path);
+      }
       response.statusCode = 204;
     } else if (request.method === "GET" && pathname === "/view") {
       const environment = server.environments.mcp as ViewEnvironment;
