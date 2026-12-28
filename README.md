@@ -64,7 +64,7 @@ This makes an app with one function and a page that calls it, and runs both in t
 
 `holon dev` gives the page a URL, and `holon deploy` puts it in production.
 
-In a project you already have, run `npm install holon-ui` and `npm install -D holon-types typescript vite`. `holon-types` is the `holon` command.
+In a project you already have, run `npm install -D holon-types` and `npx holon init`.
 
 ## One page, on the web and inside agents
 
