@@ -18,6 +18,8 @@ jobs:
       - run: npm ci
       - run: npm test
   docs:
+    # A merge builds the pages after its release, so that they can't hold it up.
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
