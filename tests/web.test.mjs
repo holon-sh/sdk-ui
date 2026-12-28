@@ -256,7 +256,7 @@ test("an agent's call to a page tool runs it with validated input and output and
 
 test("other tools are still offered when WebMCP rejects one or the app cannot be listed", async t => {
   t.mock.method(console, "warn", () => {});
-  for (const { failure, origin, reject = () => false, offered } of [
+  for (const { failure, origin, reject, offered } of [
     { failure: "WebMCP rejects a tool", reject: tool => tool.name === "get_order", offered: ["local", "second"] },
     { failure: "the app cannot be listed", origin: "http://127.0.0.1:1", offered: ["local"] },
   ]) {
