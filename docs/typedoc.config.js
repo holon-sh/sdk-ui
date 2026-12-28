@@ -1,7 +1,7 @@
-const pages = (kind, module, names) =>
-  Object.fromEntries(names.map(name => [name, `https://holon-sh.github.io/sdk-ts/${kind}/${module}.${name}.html`]));
+const pages = (module, names) =>
+  Object.fromEntries(names.map(name => [name, `https://holonlabs.ai/docs/reference/typescript/${module}#${name}`]));
 
-/** @type {Partial<import("typedoc").TypeDocOptions>} */
+/** @type {Partial<import("typedoc").TypeDocOptions & import("typedoc-plugin-markdown").PluginOptions>} */
 export default {
   name: "Holon page SDK",
   tsconfig: "tsconfig.json",
@@ -9,14 +9,6 @@ export default {
   readme: "index.md",
   out: "dist",
   includeVersion: true,
-  hostedBaseUrl: "https://holon-sh.github.io/sdk-ui/",
-  favicon: "https://holonlabs.ai/favicon.ico",
-  navigation: { includeCategories: true, compactFolders: false },
-  navigationLinks: {
-    Docs: "https://holonlabs.ai/docs/",
-    GitHub: "https://github.com/holon-sh/sdk-ui",
-    npm: "https://www.npmjs.com/package/holon-ui",
-  },
   categoryOrder: ["Connecting", "The connected page", "*"],
   sort: ["kind", "source-order"],
   excludeExternals: true,
@@ -26,9 +18,8 @@ export default {
   treatWarningsAsErrors: true,
   externalSymbolLinkMappings: {
     "holon-sh": {
-      ...pages("types", "holon-sh", ["Accept", "File", "MaxSize"]),
-      ...pages("types", "holon-sh_runtime", ["AppClient", "AsData", "CallMetadata", "CallOptions", "SessionClient", "ToolResult", "Tools"]),
-      ...pages("interfaces", "holon-sh_runtime", ["EndpointBinding", "Server", "Untyped"]),
+      ...pages("holon-sh", ["Accept", "File", "MaxSize"]),
+      ...pages("runtime", ["AppClient", "AsData", "CallMetadata", "CallOptions", "EndpointBinding", "Server", "SessionClient", "ToolResult", "Tools", "Untyped"]),
     },
     "@modelcontextprotocol/client": { "*": "https://ts.sdk.modelcontextprotocol.io/v2/api/@modelcontextprotocol/client/" },
     "@modelcontextprotocol/ext-apps": {
@@ -37,4 +28,14 @@ export default {
     },
     vite: { "*": "https://vite.dev/guide/api-plugin" },
   },
+  // The website reads the pages in this form.
+  plugin: ["typedoc-plugin-markdown"],
+  router: "module",
+  entryFileName: "index",
+  disableSources: true,
+  expandObjects: true,
+  hideBreadcrumbs: true,
+  hideGroupHeadings: true,
+  hidePageHeader: true,
+  useCustomAnchors: true,
 };

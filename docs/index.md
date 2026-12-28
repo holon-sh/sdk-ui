@@ -14,9 +14,5 @@ npm install -D holon-types typescript vite
 | Show the answer that opened the page inside a host | {@link "holon-ui/runtime".Opened | opened} |
 | Offer a tool of the page to an agent | {@link "holon-ui/runtime".PageTool | tools} |
 | Ask the person in a dialog of your own | {@link "holon-ui/runtime".Page | elicit} |
-| Handle a call that was refused | [ToolCallError](https://holon-sh.github.io/sdk-ts/classes/holon-sh_runtime.ToolCallError.html), from `holon-ui/runtime` |
+| Handle a call that was refused | [ToolCallError](https://holonlabs.ai/docs/reference/typescript/runtime#ToolCallError), from `holon-ui/runtime` |
 | Build the page | {@link "holon-ui/vite".holon | holon}, from `holon-ui/vite` |
-
-The app itself is written with an SDK of its own, which has a reference for
-[TypeScript](https://holon-sh.github.io/sdk-ts/), [Python](https://holon-sh.github.io/sdk-py/) and
-[Go](https://pkg.go.dev/github.com/holon-sh/sdk-go).
