@@ -1,7 +1,6 @@
 /** @type {Partial<import("typedoc").TypeDocOptions & import("typedoc-plugin-markdown").PluginOptions>} */
 export default {
   name: "Holon page SDK",
-  tsconfig: "tsconfig.json",
   entryPoints: ["../src/runtime.web.ts", "../src/vite.ts", "../src/files.ts"],
   readme: "index.md",
   out: "dist",
