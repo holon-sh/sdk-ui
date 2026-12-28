@@ -2,11 +2,10 @@
 
 [![Docs](https://img.shields.io/badge/docs-holonlabs.ai-blue)](https://holonlabs.ai/docs/)
 [![Reference](https://img.shields.io/badge/reference-TypeDoc-blue)](https://holon-sh.github.io/sdk-ui/)
-[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/jXExyBdy)
 
-**Write a function once. Agents and traditional apps can both call it.**
+Holon allows functions to be usable by both agents (e.g. Claude, ChatGPT) *and* web apps and other services.
 
-`holon-ui` is the part of Holon for web pages. A page calls your app's functions, the same ones that agents such as Claude and ChatGPT use, through a typed client. There's no separate API to write.
+`holon-ui` is the part for web pages. A page calls your app's functions through a typed client.
 
 The app declares a function, here in [TypeScript](https://github.com/holon-sh/sdk-ts). It can also be in [Python](https://github.com/holon-sh/sdk-py) or [Go](https://github.com/holon-sh/sdk-go):
 
@@ -50,7 +49,7 @@ form.addEventListener("submit", async (event) => {
 });
 ```
 
-A wrong function name, argument or result type is a type error before the page runs.
+`holon check` [generates the client](https://holonlabs.ai/docs/types/) and checks every call.
 
 ## Get started
 
@@ -63,7 +62,7 @@ npx holon dev
 
 This makes an app with one function and a page that calls it, and runs both in the cloud. `<team>.holon.tools` is your address in Holon Cloud, which is in early access: [request yours](https://holon.tools/).
 
-`holon dev` gives the page a URL. Each save shows up in the open page, so there's no build and no deploy to wait for. `holon deploy` puts it in production.
+`holon dev` gives the page a URL, and `holon deploy` puts it in production.
 
 In a project you already have, run `npm install holon-ui` and `npm install -D holon-types typescript vite`. `holon-types` is the `holon` command.
 
@@ -83,10 +82,3 @@ Try it: [excalidraw.holon.tools](https://excalidraw.holon.tools) is a board that
 - **[Stay up to date](https://holonlabs.ai/docs/#live-updates).** On the web, a page can watch a read or subscribe to events instead of asking again and again.
 - **[Start work that outlives it](https://holonlabs.ai/docs/#tasks).** On the web, a page can start a long task, and the person can come back for the result.
 - **[Send and show files](https://holonlabs.ai/docs/#files).** On the web, a page can also send a file that the person picked.
-
-## Learn more
-
-- [Build an app](https://holonlabs.ai/docs/build-an-app/), a tutorial
-- [Pages](https://holonlabs.ai/docs/#pages) in the documentation
-- [API reference](https://holon-sh.github.io/sdk-ui/), with every function, option and type of this package
-- [Discord](https://discord.gg/jXExyBdy), for questions and what you're building
