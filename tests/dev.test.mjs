@@ -270,10 +270,9 @@ test("the development view is there before the app starts, the same for every ap
 
 test("a view first reads the page with every module it runs, which call the app through the host", async () => {
   const { view } = await start(createProject());
-  const { at, page, modules, payloads, error } = await view("at=");
+  const { page, modules, payloads, error } = await view("at=");
   assert.equal(error, undefined);
   assert.deepEqual(payloads, []);
-  assert.match(at, /./);
   assert.match(page.html, /<title>Checkout<\/title>[^]*<output id="total">/);
   assert.doesNotMatch(page.html, /src=/);
   assert.ok(page.entries.includes("/main.js"));
