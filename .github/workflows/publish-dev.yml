@@ -1,5 +1,6 @@
 # Every merge to main publishes a dev build, 0.0.1-dev.<run number>, under npm's latest tag, so a
 # plain `npm install holon-ui` gets the newest one. npm trusts this workflow by name to publish.
+# The reference of that build then goes to https://holon-sh.github.io/sdk-ui/.
 name: Publish dev release
 on:
   push:
@@ -7,6 +8,8 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  VERSION: 0.0.1-dev.${{ github.run_number }}
 concurrency:
   group: publish
   cancel-in-progress: false
@@ -20,8 +23,6 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    env:
-      VERSION: 0.0.1-dev.${{ github.run_number }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -32,3 +33,29 @@ jobs:
       - name: Set the dev version (not committed)
         run: npm version "$VERSION" --no-git-tag-version
       - run: npm publish --tag latest --access public --provenance
+  docs:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Set the dev version (not committed)
+        run: npm version "$VERSION" --no-git-tag-version
+      - run: npm ci && npm run build
+        working-directory: docs
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: docs/dist
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deploy

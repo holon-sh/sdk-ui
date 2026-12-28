@@ -1,3 +1,55 @@
+/**
+ * What a page uses to call its app. The page takes `connect` from `#holon-ui`, which `holon types generate` writes for its
+ * app, and the types here have names for what that returns.
+ *
+ * ```ts
+ * import { connect } from "#holon-ui";
+ * import { ToolCallError } from "holon-ui/runtime";
+ *
+ * const form = document.querySelector("form")!;
+ * const answer = document.querySelector("output")!;
+ *
+ * const { app } = await connect();
+ *
+ * form.addEventListener("submit", async event => {
+ *   event.preventDefault();
+ *   try {
+ *     const { cents } = await app.price_of({ item: String(new FormData(form).get("item")) });
+ *     answer.value = `${cents} cents`;
+ *   } catch (error) {
+ *     if (!(error instanceof ToolCallError)) throw error;
+ *     answer.value = error.message;
+ *   }
+ * });
+ * ```
+ *
+ * A call that the app refuses, or that fails there, throws a `ToolCallError`. Its `message` is what the app says, so it can
+ * be shown.
+ *
+ * The same page runs in two places: on the web, and inside an MCP Apps host such as Claude or ChatGPT, beside the answer of
+ * a function that has `page`. {@link Page} has what differs.
+ *
+ * | | On a web page | Inside a host |
+ * | --- | --- | --- |
+ * | Call a function, read a resource | Yes | Yes |
+ * | Start a task, watch, subscribe, list tools, upload a `Blob` | Yes | No |
+ * | Call a task and wait for it | To its end | As long as the host waits, and at most 45 seconds in one that doesn't know tasks |
+ * | Who asks the person before a function with `confirm` runs | The page | The host |
+ * | Whose agent gets the page's own `tools` | The browser's, through WebMCP | The host's |
+ *
+ * `#holon-ui` also has [`createApps`](https://holon-sh.github.io/sdk-ts/functions/holon-sh_runtime.bindApps.html), for a page
+ * that calls other apps too, each at an `endpoint` that the page gives.
+ *
+ * `holon-ui/runtime` also exports these from `holon-sh/runtime`, where their pages are:
+ * [`ToolCallError`](https://holon-sh.github.io/sdk-ts/classes/holon-sh_runtime.ToolCallError.html),
+ * [`AppClient`](https://holon-sh.github.io/sdk-ts/types/holon-sh_runtime.AppClient.html),
+ * [`Task`](https://holon-sh.github.io/sdk-ts/interfaces/holon-sh.Task.html),
+ * [`TaskState`](https://holon-sh.github.io/sdk-ts/types/holon-sh.TaskState.html),
+ * [`Event`](https://holon-sh.github.io/sdk-ts/interfaces/holon-sh_runtime.Event.html) and
+ * [the others](https://holon-sh.github.io/sdk-ts/modules/holon-sh_runtime.html).
+ *
+ * @module holon-ui/runtime
+ */
 // holon-ui/runtime for a web page, a document of its own: package.json resolves to it unless the build sets mcp-app.
 // The page calls its app over HTTP, and the browser's agent, if any, learns every tool through WebMCP, because nothing
 // else tells it about them. https://webmachinelearning.github.io/webmcp/#dom-document-modelcontext
@@ -10,7 +62,12 @@ export type { AppClient, AuthProvider, CallMetadata, CallOptions, Contract, Elic
 export type { Connect, ConnectOptions, HostCallOptions, HostClient, Opened, Page, PageTool } from "./page.js";
 type ModelContextTool = WebMCP.ModelContextTool;
 
-/** Bind the page to its own app on the surface its build chose, and offer every tool to whichever agent is present. Most pages call the generated connect from #holon-ui. */
+/**
+ * Connects a page to its app. The generated `#holon-ui` calls it with the app, and a page calls the `connect` from there,
+ * which is a {@link Connect}.
+ *
+ * @category Connecting
+ */
 export const connect: Runtime = async ({ identity, own, contract, endpoint }, { tools = {}, web = { endpoint } } = {}) => {
   const binding = { ...web, endpoint: new URL(web.endpoint, location.origin) };
   const client = bindApps(identity, { [own]: contract }, { [own]: binding })[own];

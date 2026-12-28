@@ -1,3 +1,8 @@
+/**
+ * The Vite plugin that builds an app's page.
+ *
+ * @module holon-ui/vite
+ */
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -23,7 +28,31 @@ const player = `<!doctype html>
 <video src="./og.mp4" poster="./og.png" autoplay loop muted playsinline></video>
 `;
 
-/** Builds the page in ui/index.html twice in one vite build: the web page into dist/web, and into dist/mcp the MCP Apps view, one self-contained HTML file whose holon-ui calls its app through the host. A view that would need a file beside it fails the build. Both describe the app in JSON-LD from the server.json beside ui, or without one from the identity its code declares, unless the page carries its own. The web page also gets the link-preview tags it lacks when server.json has a websiteUrl and the public folder an og.png, with an og.mp4 beside it played in the preview, and an index.md for readers of Markdown, unless the public folder has one. */
+/**
+ * Builds the page twice in one `vite build`: as a web page, and as the view that MCP Apps hosts show.
+ *
+ * ```ts
+ * import { defineConfig } from "vite";
+ * import { holon } from "holon-ui/vite";
+ *
+ * export default defineConfig({ plugins: [holon()] });
+ * ```
+ *
+ * The page is `ui/index.html`. The web page goes to `dist/web`. The view goes to `dist/mcp`, as one HTML file with its
+ * scripts, styles and images inside, because a host loads nothing beside it. The build fails if something can't go inside,
+ * and warns about files of the public folder that the view names, which it won't have.
+ *
+ * The plugin also tells search engines and agents about the app, from the `server.json` beside `ui` or else from what its
+ * code declares:
+ *
+ * - Both pages describe the app in [JSON-LD](https://schema.org/WebApplication), unless `index.html` does.
+ * - The web page gets the tags of a link preview when `server.json` has a `websiteUrl` and the public folder an `og.png`.
+ *   With an `og.mp4` too, the preview plays it. Tags that `index.html` has are kept.
+ * - The web page's text is in `index.md` too, for readers of Markdown, unless the public folder has that file.
+ *
+ * Under `holon dev` nothing is built. The project's own Vite serves the page, so a save shows in the open page at once. A
+ * view that is open in a host updates too. It gets each change through the host, so it needs no network access.
+ */
 export function holon(): Plugin[] {
   let declaration = "";
   let generated = "";
