@@ -1,8 +1,8 @@
 /**
  * Types of files, for code that a page shares with its app. They are the
- * [`File`](https://holon-sh.github.io/sdk-ts/types/holon-sh.File.html),
- * [`Accept`](https://holon-sh.github.io/sdk-ts/types/holon-sh.Accept.html) and
- * [`MaxSize`](https://holon-sh.github.io/sdk-ts/types/holon-sh.MaxSize.html) of `holon-sh`.
+ * [`File`](https://holonlabs.ai/docs/reference/typescript/holon-sh#File),
+ * [`Accept`](https://holonlabs.ai/docs/reference/typescript/holon-sh#Accept) and
+ * [`MaxSize`](https://holonlabs.ai/docs/reference/typescript/holon-sh#MaxSize) of `holon-sh`.
  *
  * @module holon-ui/files
  */

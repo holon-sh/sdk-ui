@@ -1,7 +1,7 @@
 # holon-ui
 
 [![Docs](https://img.shields.io/badge/docs-holonlabs.ai-blue)](https://holonlabs.ai/docs/)
-[![Reference](https://img.shields.io/badge/reference-TypeDoc-blue)](https://holon-sh.github.io/sdk-ui/)
+[![Reference](https://img.shields.io/badge/reference-TypeDoc-blue)](https://holonlabs.ai/docs/reference/holon-ui)
 
 Holon allows functions to be usable by both agents (e.g. Claude, ChatGPT) *and* web apps and other services.
 

@@ -37,16 +37,16 @@
  * | Who asks the person before a function with `confirm` runs | The page | The host |
  * | Whose agent gets the page's own `tools` | The browser's, through WebMCP | The host's |
  *
- * `#holon-ui` also has [`createApps`](https://holon-sh.github.io/sdk-ts/functions/holon-sh_runtime.bindApps.html), for a page
+ * `#holon-ui` also has [`createApps`](https://holonlabs.ai/docs/reference/typescript/runtime#bindApps), for a page
  * that calls other apps too, each at an `endpoint` that the page gives.
  *
  * `holon-ui/runtime` also exports these from `holon-sh/runtime`, where their pages are:
- * [`ToolCallError`](https://holon-sh.github.io/sdk-ts/classes/holon-sh_runtime.ToolCallError.html),
- * [`AppClient`](https://holon-sh.github.io/sdk-ts/types/holon-sh_runtime.AppClient.html),
- * [`Task`](https://holon-sh.github.io/sdk-ts/interfaces/holon-sh.Task.html),
- * [`TaskState`](https://holon-sh.github.io/sdk-ts/types/holon-sh.TaskState.html),
- * [`Event`](https://holon-sh.github.io/sdk-ts/interfaces/holon-sh_runtime.Event.html) and
- * [the others](https://holon-sh.github.io/sdk-ts/modules/holon-sh_runtime.html).
+ * [`ToolCallError`](https://holonlabs.ai/docs/reference/typescript/runtime#ToolCallError),
+ * [`AppClient`](https://holonlabs.ai/docs/reference/typescript/runtime#AppClient),
+ * [`Task`](https://holonlabs.ai/docs/reference/typescript/holon-sh#Task),
+ * [`TaskState`](https://holonlabs.ai/docs/reference/typescript/holon-sh#TaskState),
+ * [`Event`](https://holonlabs.ai/docs/reference/typescript/runtime#Event) and
+ * [the others](https://holonlabs.ai/docs/reference/typescript/runtime).
  *
  * @module holon-ui/runtime
  */

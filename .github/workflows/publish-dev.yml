@@ -1,6 +1,7 @@
 # Every merge to main publishes a dev build, 0.0.1-dev.<run number>, under npm's latest tag, so a
 # plain `npm install holon-ui` gets the newest one. npm trusts this workflow by name to publish.
-# The reference of that build then goes to https://holon-sh.github.io/sdk-ui/.
+# The reference of that build then goes to https://holon-sh.github.io/sdk-ui/, as Markdown from which the
+# website draws https://holonlabs.ai/docs/reference/holon-ui.
 name: Publish dev release
 on:
   push:
@@ -45,7 +46,7 @@ jobs:
       - run: npm ci
       - name: Set the dev version (not committed)
         run: npm version "$VERSION" --no-git-tag-version
-      - run: npm ci && npm run build
+      - run: npm ci && npm run build && cp moved.html dist/index.html && cp moved.html dist/404.html
         working-directory: docs
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
