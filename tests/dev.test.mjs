@@ -2,15 +2,18 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { connect, createServer } from "node:net";
 import { join, posix } from "node:path";
 import { text } from "node:stream/consumers";
 import { setTimeout as sleep } from "node:timers/promises";
-import { createProject, repository } from "./project.mjs";
+import { createProject, fixture, repository } from "./project.mjs";
 
 const bin = join("node_modules/holon-ui", JSON.parse(readFileSync(join(repository, "package.json"), "utf8")).bin["holon-ui-dev"]);
+
+const config = (plugin, rest = "") => `import { holon } from "holon-ui/vite";\nexport default { plugins: [holon(), ${plugin}], ${rest} };`;
+const restarted = '{ name: "stage", transformIndexHtml: () => [{ tag: "meta", attrs: { name: "stage", content: "restarted" } }] }';
 
 // Asks again until check stops throwing, and returns what it returned.
 async function eventually(check) {
@@ -131,8 +134,7 @@ test("a new file resolves the import that named it, and a removed one is gone", 
   const server = await start(project);
   await server.load();
   const messages = await server.hot();
-  const main = readFileSync(join(project, "ui/main.js"), "utf8");
-  await server.save("ui/main.js", `import "./tax.js";\n${main}`);
+  await server.save("ui/main.js", `import "./tax.js";\n${fixture("ui/main.js")}`);
   await eventually(() => assert.equal(messages.shift()?.type, "full-reload"));
   assert.equal((await server.get("/shop/main.js")).status, 500);
 
@@ -148,13 +150,8 @@ test("a new file resolves the import that named it, and a removed one is gone", 
 test("a changed vite.config restarts Vite at the same address, whatever address the config names", async () => {
   const project = createProject();
   const server = await start(project);
-  await server.save("vite.config.ts", `import { defineConfig } from "vite";
-import { holon } from "holon-ui/vite";
-export default defineConfig({
-  plugins: [holon(), { name: "stage", transformIndexHtml: () => [{ tag: "meta", attrs: { name: "stage", content: "restarted" } }] }],
-  base: "/elsewhere/",
-  server: { host: "0.0.0.0", port: 1, https: {}, origin: "https://elsewhere.example.com", hmr: { host: "elsewhere.example.com", clientPort: 443 }, watch: {}, fs: { strict: false } },
-});`);
+  await server.save("vite.config.ts", config(restarted, `base: "/elsewhere/",
+    server: { host: "0.0.0.0", port: 1, https: {}, origin: "https://elsewhere.example.com", hmr: { host: "elsewhere.example.com", clientPort: 443 }, watch: {}, fs: { strict: false } }`));
   await eventually(async () => assert.match((await server.load()).get("/shop/"), /restarted/));
 
   const messages = await server.hot();
@@ -164,15 +161,14 @@ export default defineConfig({
 });
 
 test("the server gives out the page and what the page imports, and no other file of the project", async () => {
-  const project = createProject();
-  writeFileSync(join(project, "server.py"), "token = 'secret'");
-  writeFileSync(join(project, "ui/.secret"), "secret");
-  mkdirSync(join(project, "node_modules/.pnpm/theme"), { recursive: true });
-  writeFileSync(join(project, "node_modules/.pnpm/theme/theme.css"), "");
-  writeFileSync(join(project, "shared.js"), "export const shared = true;");
-  mkdirSync(join(project, "generated/holon-ui"), { recursive: true });
-  writeFileSync(join(project, "generated/holon-ui/index.mjs"), "export {};");
-  writeFileSync(join(project, "ui/format.js"), 'export { shared } from "../shared.js";');
+  const project = createProject({
+    "server.py": "token = 'secret'",
+    "ui/.secret": "secret",
+    "node_modules/.pnpm/theme/theme.css": "",
+    "shared.js": "export const shared = true;",
+    "generated/holon-ui/index.mjs": "export {};",
+    "ui/format.js": 'export { shared } from "../shared.js";',
+  });
   const server = await start(project);
   await server.load();
   for (const [path, status] of [
@@ -212,11 +208,11 @@ const isAdmitted = url => {
 };
 
 test("a platform admits every URL that a page leads a browser to", async () => {
-  const project = createProject();
-  writeFileSync(join(project, "ui/logo.png"), Buffer.alloc(5000));
-  writeFileSync(join(project, "ui/logo.js"), 'import logo from "./logo.png";\nexport default [logo, new URL("./logo.png", import.meta.url), import.meta.glob("./*.css")];');
-  writeFileSync(join(project, "ui/index.html"), readFileSync(join(project, "ui/index.html"), "utf8").replace("</head>", '<link rel="stylesheet" href="./styles.css" /><script type="module">import "./logo.js";</script></head>'));
-  const server = await start(project);
+  const server = await start(createProject({
+    "ui/logo.png": Buffer.alloc(5000),
+    "ui/logo.js": 'import logo from "./logo.png";\nexport default [logo, new URL("./logo.png", import.meta.url), import.meta.glob("./*.css")];',
+    "ui/index.html": fixture("ui/index.html").replace("</head>", '<link rel="stylesheet" href="./styles.css" /><script type="module">import "./logo.js";</script></head>'),
+  }));
   const messages = await server.hot();
   const urls = [...(await server.load()).keys()];
   for (const kind of [/@vite\/client/, /env\.mjs/, /\/deps\//, /html-proxy/, /texture\.bin/, /logo\.png\?import/]) assert.ok(urls.some(url => kind.test(url)), `${kind} in ${urls}`);
@@ -267,8 +263,7 @@ test("the development view is there before the app starts, the same for every ap
   await save("ui/index.html", "<title>Orders</title>");
   assert.equal(viewDocument(project), document);
 
-  const other = createProject();
-  writeFileSync(join(other, "ui/index.html"), "<title>Orders</title>");
+  const other = createProject({ "ui/index.html": "<title>Orders</title>" });
   await start(other, "/");
   assert.equal(viewDocument(other), document);
 });
@@ -303,10 +298,10 @@ test("a view waits for a change, and gets Vite's update with the module that cha
 });
 
 test("a module that accepts its update runs again with those between it and the change", async () => {
-  const project = createProject();
-  writeFileSync(join(project, "ui/format.js"), 'export { format } from "./words.js";\nimport.meta.hot?.accept();');
-  writeFileSync(join(project, "ui/words.js"), "export const format = String;");
-  const { view, save } = await start(project);
+  const { view, save } = await start(createProject({
+    "ui/format.js": 'export { format } from "./words.js";\nimport.meta.hot?.accept();',
+    "ui/words.js": "export const format = String;",
+  }));
   const { at } = await view("at=");
   await save("ui/words.js", "export const format = Number;");
   const { page, modules, payloads } = await view(`at=${at}`);
@@ -317,15 +312,14 @@ test("a module that accepts its update runs again with those between it and the 
 });
 
 test("a change that no module accepts starts the page over, with the modules that a view already has", async () => {
-  const project = createProject();
-  const { view, save } = await start(project);
+  const { view, save } = await start(createProject());
   const first = await view("at=");
-  await save("ui/main.js", `${readFileSync(join(project, "ui/main.js"), "utf8")}\nself.changed = true;`);
+  await save("ui/main.js", `${fixture("ui/main.js")}\nself.changed = true;`);
   const second = await view(`at=${first.at}`);
   assert.match(second.page.html, /<title>Checkout<\/title>/);
   assert.deepEqual(second.modules.filter(({ code }) => code !== undefined).map(({ url }) => url), ["/main.js"]);
 
-  await save("ui/index.html", readFileSync(join(project, "ui/index.html"), "utf8").replace("Checkout", "Orders"));
+  await save("ui/index.html", fixture("ui/index.html").replace("Checkout", "Orders"));
   const third = await view(`at=${second.at}`);
   assert.match(third.page.html, /<title>Orders<\/title>/);
 
@@ -356,10 +350,7 @@ test("a view shows why the source does not load, keeps the page that did, and ge
 });
 
 test("a view that opens on source that never loaded gets the page with the fix", async () => {
-  const project = createProject();
-  writeFileSync(join(project, "ui/main.js"), 'import "./tax.ts";');
-  writeFileSync(join(project, "ui/tax.ts"), "export const = 0.2;");
-  const { view, save } = await start(project);
+  const { view, save } = await start(createProject({ "ui/main.js": 'import "./tax.ts";', "ui/tax.ts": "export const = 0.2;" }));
   const { at, page, error } = await view("at=");
   assert.equal(page, undefined);
   assert.match(error, /tax\.ts/);
@@ -375,29 +366,26 @@ test("a view outlives a restart of Vite and of the page server", async () => {
   const server = await start(project);
   const { at } = await server.view("at=");
   const held = server.view(`at=${at}`);
-  await server.save("vite.config.ts", `import { defineConfig } from "vite";
-import { holon } from "holon-ui/vite";
-export default defineConfig({ plugins: [holon(), { name: "stage", transformIndexHtml: () => [{ tag: "meta", attrs: { name: "stage", content: "restarted" } }] }] });`);
+  await server.save("vite.config.ts", config(restarted));
   const woken = await Promise.race([held, sleep(10_000, undefined, { ref: false })]);
   assert.ok(woken, "a restart ends the wait, because the view waits for a server that is gone");
-  const restarted = await server.view(`at=${woken.at}`);
-  assert.match(restarted.page.html, /restarted/);
-  assert.ok(moduleOf(restarted, "/main.js").code);
+  const next = await server.view(`at=${woken.at}`);
+  assert.match(next.page.html, /restarted/);
+  assert.ok(moduleOf(next, "/main.js").code);
 
   server.child.kill("SIGKILL");
   await once(server.child, "exit");
   const again = await start(project);
-  const recovered = await again.view(`at=${restarted.at}`);
+  const recovered = await again.view(`at=${next.at}`);
   assert.match(recovered.page.html, /restarted/);
   assert.ok(moduleOf(recovered, "/main.js").code);
 });
 
 test("what a page sends on import.meta.hot reaches Vite's plugins, and gets a view no other file of the project", async () => {
-  const project = createProject();
-  writeFileSync(join(project, "server.py"), "token = 'secret'");
-  writeFileSync(join(project, "vite.config.ts"), `import { defineConfig } from "vite";
-import { holon } from "holon-ui/vite";
-export default defineConfig({ plugins: [holon(), { name: "till", configureServer: ({ environments }) => environments.mcp.hot.on("till:count", (coins, client) => client.send("till:counted", coins.length)) }] });`);
+  const project = createProject({
+    "server.py": "token = 'secret'",
+    "vite.config.ts": config('{ name: "till", configureServer: ({ environments }) => environments.mcp.hot.on("till:count", (coins, client) => client.send("till:counted", coins.length)) }'),
+  });
   const { view, save } = await start(project);
   const { at } = await view("at=");
   const send = payload => view(`send=${encodeURIComponent(JSON.stringify(payload))}`);
