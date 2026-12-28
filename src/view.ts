@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import { build, createServerHotChannel, DevEnvironment, isCSSRequest, mergeConfig, type HotPayload, type Plugin, type ResolvedConfig, type Rolldown, type ViteDevServer } from "vite";
+import { build, createServerHotChannel, DevEnvironment, isCSSRequest, type HotPayload, type Plugin, type ResolvedConfig, type Rolldown, type ViteDevServer } from "vite";
 import { moduleUrl, type ViewModule, type ViewPage, type ViewUpdate } from "./view.protocol.js";
 
 const domino: { createDocument(html: string): Document } = createRequire(import.meta.url)("@mixmark-io/domino");
@@ -230,12 +230,11 @@ export const view: Plugin = {
   name: "holon:view",
   enforce: "post",
   applyToEnvironment: ({ name }) => name === "mcp",
-  config: ({ optimizeDeps = {} }) => ({
+  config: ({ optimizeDeps }) => ({
     environments: {
       mcp: {
         dev: { moduleRunnerTransform: true, createEnvironment: (name, config) => new ViewEnvironment(name, config) },
-        // Vite finds no dependency of holon-ui by itself, because the environment picks the runtime's file instead of its package.
-        optimizeDeps: mergeConfig(optimizeDeps, { include: ["holon-ui > @modelcontextprotocol/ext-apps", "holon-ui > holon-sh/runtime"] }),
+        optimizeDeps,
       },
     },
   }),
