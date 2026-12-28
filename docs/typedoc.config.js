@@ -1,6 +1,3 @@
-const pages = (module, names) =>
-  Object.fromEntries(names.map(name => [name, `https://holonlabs.ai/docs/reference/typescript/${module}#${name}`]));
-
 /** @type {Partial<import("typedoc").TypeDocOptions & import("typedoc-plugin-markdown").PluginOptions>} */
 export default {
   name: "Holon page SDK",
@@ -12,15 +9,14 @@ export default {
   categoryOrder: ["Connecting", "The connected page", "*"],
   sort: ["kind", "source-order"],
   excludeExternals: true,
-  excludeReferences: true,
   // Types that only the generated code names stay out of the pages.
   validation: { notExported: false },
   treatWarningsAsErrors: true,
   externalSymbolLinkMappings: {
-    "holon-sh": {
-      ...pages("holon-sh", ["Accept", "File", "MaxSize"]),
-      ...pages("runtime", ["AppClient", "AsData", "CallMetadata", "CallOptions", "EndpointBinding", "Server", "SessionClient", "ToolResult", "Tools", "Untyped"]),
-    },
+    "holon-sh": Object.fromEntries(
+      ["AppClient", "AsData", "CallMetadata", "CallOptions", "EndpointBinding", "Server", "SessionClient", "ToolResult", "Tools"]
+        .map(name => [name, `https://holonlabs.ai/docs/reference/typescript/runtime#${name}`]),
+    ),
     "@modelcontextprotocol/client": { "*": "https://ts.sdk.modelcontextprotocol.io/v2/api/@modelcontextprotocol/client/" },
     "@modelcontextprotocol/ext-apps": {
       App: "https://apps.extensions.modelcontextprotocol.io/api/classes/app.App.html",
