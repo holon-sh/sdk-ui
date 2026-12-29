@@ -357,18 +357,16 @@ test("a view that fails to open retries until it loads", async () => {
   const cacheDir = join(project, "node_modules/_vite");
   rmSync(cacheDir, { recursive: true, force: true });
   writeFileSync(cacheDir, "");
-  const first = await view("at=");
-  assert.equal(first.page, undefined);
-  assert.match(first.error, /not ready/);
-  const second = await view(`at=${first.at}`);
-  assert.equal(second.page, undefined);
-  assert.match(second.error, /ENOTDIR|EEXIST/);
-  rmSync(cacheDir, { force: true });
-  const broken = await view(`at=${second.at}`);
-  assert.equal(broken.page, undefined);
-  assert.match(broken.error, /tax\.ts/);
+  let at = "";
+  for (const [pattern, recover] of [[/not ready/], [/ENOTDIR|EEXIST/, () => rmSync(cacheDir, { force: true })], [/tax\.ts/]]) {
+    const next = await view(`at=${at}`);
+    assert.equal(next.page, undefined);
+    assert.match(next.error, pattern);
+    at = next.at;
+    recover?.();
+  }
   await save("ui/tax.ts", "export const rate: number = 0.2;");
-  const fixed = await view(`at=${broken.at}`);
+  const fixed = await view(`at=${at}`);
   assert.equal(fixed.error, undefined);
   assert.match(fixed.page.html, /<title>Checkout<\/title>/);
   assert.match(moduleOf(fixed, "/tax.ts").code, /rate/);

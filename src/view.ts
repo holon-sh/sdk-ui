@@ -55,7 +55,7 @@ export class ViewEnvironment extends DevEnvironment {
   // The files that make the document.
   readonly #sources = new Set<string>();
   #server: ViteDevServer | undefined;
-  #started: Promise<void> | undefined;
+  #started = false;
   #work: Promise<void> | undefined;
   #revision = 0;
   // A page of an older revision than this has to start over: its document changed, or what Vite said to it is forgotten.
@@ -126,13 +126,11 @@ export class ViewEnvironment extends DevEnvironment {
     const payloads = this.#pending.splice(0);
     const revision = this.#revision + 1;
     try {
-      await (this.#started ??= (async () => {
+      if (!this.#started) {
         if (this.depsOptimizer?.initState === "initializing") this.depsOptimizer.initState = "idle";
         await super.listen(this.#server!);
-      })().catch((error: unknown) => {
-        this.#started = undefined;
-        throw error;
-      }));
+        this.#started = true;
+      }
       const page = !this.#page || payloads.some(({ type }) => type === "full-reload") ? await this.#read() : this.#page;
       const modules = await this.#load(page, revision);
       if (page !== this.#page) {
