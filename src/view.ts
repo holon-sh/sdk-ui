@@ -55,6 +55,7 @@ export class ViewEnvironment extends DevEnvironment {
   // The files that make the document.
   readonly #sources = new Set<string>();
   #server: ViteDevServer | undefined;
+  #listened = false;
   #work: Promise<void> | undefined;
   #revision = 0;
   // A page of an older revision than this has to start over: its document changed, or what Vite said to it is forgotten.
@@ -88,7 +89,7 @@ export class ViewEnvironment extends DevEnvironment {
 
   /** What changed since the update that a view names, once there is something. */
   async view(at: string): Promise<ViewUpdate> {
-    if (this.#server) this.#work ??= this.#refresh(super.listen(this.#server));
+    if (this.#server) this.#work ??= this.#refresh();
     const [boot, revision] = at.split(".");
     const seen = boot === this.#boot ? Number(revision) : 0;
     if (seen >= this.#revision) await once(changes, "change", { signal: AbortSignal.timeout(longestWait) }).catch(() => {});
@@ -121,11 +122,14 @@ export class ViewEnvironment extends DevEnvironment {
   }
 
   // Makes a revision of what the source is now. One that does not load keeps the page and what Vite said until one does.
-  async #refresh(starting?: Promise<void>) {
+  async #refresh() {
     const payloads = this.#pending.splice(0);
     const revision = this.#revision + 1;
     try {
-      await starting;
+      if (!this.#listened) {
+        await super.listen(this.#server!);
+        this.#listened = true;
+      }
       const page = !this.#page || payloads.some(({ type }) => type === "full-reload") ? await this.#read() : this.#page;
       const modules = await this.#load(page, revision);
       if (page !== this.#page) {

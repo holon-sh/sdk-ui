@@ -347,7 +347,7 @@ test("a view shows why the source does not load, keeps the page that did, and ge
   assert.match(moduleOf(fixed, "/styles.css").code, /rebeccapurple/);
 });
 
-test("a view that opens on source that never loaded gets the page with the fix", async () => {
+test("a view that fails to open retries on a save until it loads", async () => {
   const { view, save } = await start(createProject({ "ui/main.js": 'import "./tax.ts";', "ui/tax.ts": "export const = 0.2;" }));
   const { at, page, error } = await view("at=");
   assert.equal(page, undefined);
@@ -357,6 +357,26 @@ test("a view that opens on source that never loaded gets the page with the fix",
   assert.equal(fixed.error, undefined);
   assert.match(fixed.page.html, /<title>Checkout<\/title>/);
   assert.match(moduleOf(fixed, "/tax.ts").code, /rate/);
+
+  const gated = await start(createProject({
+    "vite.config.ts": config('{ name: "gate", configureServer({ environments }) { let tries = 0; environments.mcp.hot.on("connection", () => { if (++tries !== 3) throw new Error(`attempt ${tries}`); }); } }'),
+  }));
+  const first = await gated.view("at=");
+  assert.equal(first.page, undefined);
+  assert.match(first.error, /attempt 1/);
+  await gated.save("ui/index.html", fixture("ui/index.html"));
+  const second = await gated.view(`at=${first.at}`);
+  assert.equal(second.page, undefined);
+  assert.match(second.error, /attempt 2/);
+  await gated.save("ui/index.html", fixture("ui/index.html"));
+  const loaded = await gated.view(`at=${second.at}`);
+  assert.equal(loaded.error, undefined);
+  assert.match(loaded.page.html, /<title>Checkout<\/title>/);
+  assert.ok(loaded.modules.length < 25);
+  await gated.save("ui/index.html", fixture("ui/index.html").replace("Checkout", "Orders"));
+  const reloaded = await gated.view(`at=${loaded.at}`);
+  assert.equal(reloaded.error, undefined);
+  assert.match(reloaded.page.html, /<title>Orders<\/title>/);
 });
 
 test("a view outlives a restart of Vite and of the page server", async () => {
