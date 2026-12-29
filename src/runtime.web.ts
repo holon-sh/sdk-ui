@@ -59,7 +59,7 @@ import { validate, type AnyPageTool, type Runtime } from "./page.js";
 
 export { bindApps, ToolCallError } from "holon-sh/runtime";
 export type { AppClient, AuthProvider, CallMetadata, CallOptions, Contract, ElicitHandler, EndpointBinding, Event, EventSource, EventSubscribeOptions, Identity, Returned, Server, Task, TaskProgress, ToolCallOptions, ToolResult, Tools, Untyped } from "holon-sh/runtime";
-export type { Connect, ConnectOptions, HostCallOptions, HostClient, Opened, Page, PageTool } from "./page.js";
+export type { Connect, ConnectOptions, HostCallOptions, HostClient, HostFunction, Opened, Page, PageTool } from "./page.js";
 type ModelContextTool = WebMCP.ModelContextTool;
 
 /**

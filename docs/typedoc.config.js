@@ -13,7 +13,7 @@ export default {
   treatWarningsAsErrors: true,
   externalSymbolLinkMappings: {
     "holon-sh": Object.fromEntries(
-      ["AppClient", "AsData", "CallMetadata", "CallOptions", "EndpointBinding", "Server", "SessionClient", "ToolResult", "Tools"]
+      ["AppClient", "AsData", "CallMetadata", "CallOptions", "EndpointBinding", "Preparable", "Server", "SessionClient", "ToolResult", "Tools"]
         .map(name => [name, `https://holonlabs.ai/docs/reference/typescript/runtime#${name}`]),
     ),
     "@modelcontextprotocol/client": { "*": "https://ts.sdk.modelcontextprotocol.io/v2/api/@modelcontextprotocol/client/" },
