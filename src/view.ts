@@ -7,25 +7,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { build, createServerHotChannel, DevEnvironment, isCSSRequest, type HotPayload, type Plugin, type ResolvedConfig, type Rolldown, type ViteDevServer } from "vite";
-import { moduleUrl, type ViewModule, type ViewPage, type ViewUpdate } from "./view.protocol.js";
-
-// https://html.spec.whatwg.org/multipage/scripting.html#restrictions-for-contents-of-script-elements
-const inlineScript = (code: string) => code.replaceAll("</script", "<\\/script").replaceAll("<!--", "\\x3C!--");
-
-/** The document that hosts show as any app's view. It has nothing of the app, which it asks the page server for. */
-export const viewDocument: string = `<!doctype html>
-<meta charset="utf-8">
-<title>Development view</title>
-<style>
-  html, body { margin: 0; height: 100%; }
-  iframe { display: block; width: 100%; height: 100%; border: 0; }
-  pre { position: fixed; inset: 0; margin: 0; padding: 16px; overflow: auto; font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; color: #ff8a8a; background: #1b1b1bee; }
-  pre[hidden] { display: none; }
-</style>
-<body><pre hidden></pre></body>
-<script type="module">
-${inlineScript(readFileSync(join(import.meta.dirname, "view.keeper.js"), "utf8"))}</script>
-`;
+import { inlineScript, moduleUrl, type ViewModule, type ViewPage, type ViewUpdate } from "./view.protocol.js";
 
 // Loads a file as the module that Vite makes for an import with ?inline, whose default export is a data URL.
 const loadInlined = (environment: DevEnvironment, id: string) => environment.pluginContainer.load(`${id}${id.includes("?") ? "&" : "?"}inline`) as Promise<{ code: string }>;
@@ -53,11 +35,6 @@ async function inlineFiles(environment: DevEnvironment, text: string, before: st
 }
 
 let frame: Promise<string> | undefined;
-// Bundles the script that runs the page, because the module runner in it is the one of the project's own Vite.
-const buildFrame = async () => {
-  const [{ output: [{ code }] }] = await build({ configFile: false, envDir: false, logLevel: "warn", build: { write: false, minify: true, lib: { entry: join(import.meta.dirname, "view.frame.js"), formats: ["es"] } } }) as [Rolldown.RolldownOutput];
-  return code;
-};
 
 // Wakes the views that wait for a change.
 const changes = new EventEmitter().setMaxListeners(0);
@@ -73,6 +50,7 @@ export class ViewEnvironment extends DevEnvironment {
   // The files that make the document.
   readonly #sources = new Set<string>();
   #server: ViteDevServer | undefined;
+  #started = false;
   #work: Promise<void> | undefined;
   #revision = 0;
   // A page of an older revision than this has to start over: its document changed, or what Vite said to it is forgotten.
@@ -99,7 +77,6 @@ export class ViewEnvironment extends DevEnvironment {
   readonly send: (payload: HotPayload) => void;
 
   override async listen(server: ViteDevServer): Promise<void> {
-    await super.listen(server);
     this.#server = server;
     // Views that asked before, here or in the environment that this one replaces, have to ask again.
     changes.emit("change");
@@ -107,7 +84,7 @@ export class ViewEnvironment extends DevEnvironment {
 
   /** What changed since the update that a view names, once there is something. */
   async view(at: string): Promise<ViewUpdate> {
-    if (this.#server) this.#work ??= this.#refresh();
+    if (this.#server && !this.#started) this.#schedule();
     const [boot, revision] = at.split(".");
     const seen = boot === this.#boot ? Number(revision) : 0;
     if (seen >= this.#revision) await once(changes, "change", { signal: AbortSignal.timeout(longestWait) }).catch(() => {});
@@ -130,13 +107,11 @@ export class ViewEnvironment extends DevEnvironment {
   }
 
   #take(payload: HotPayload) {
-    if (this.#work) this.#pending.push(payload);
-    this.#schedule();
+    if (this.#work) { this.#pending.push(payload); this.#schedule(); }
   }
 
-  // Refreshes once more after the refresh that runs, if a view ever asked for the page.
   #schedule() {
-    this.#work = this.#work?.then(() => this.#refresh());
+    this.#work = (this.#work ?? Promise.resolve()).then(() => this.#refresh());
   }
 
   // Makes a revision of what the source is now. One that does not load keeps the page and what Vite said until one does.
@@ -144,6 +119,11 @@ export class ViewEnvironment extends DevEnvironment {
     const payloads = this.#pending.splice(0);
     const revision = this.#revision + 1;
     try {
+      if (!this.#started) {
+        if (this.depsOptimizer?.initState === "initializing") this.depsOptimizer.initState = "idle";
+        await super.listen(this.#server!);
+        this.#started = true;
+      }
       const page = !this.#page || payloads.some(({ type }) => type === "full-reload") ? await this.#read() : this.#page;
       const modules = await this.#load(page, revision);
       if (page !== this.#page) {
@@ -190,7 +170,9 @@ export class ViewEnvironment extends DevEnvironment {
     }
     const script = document.createElement("script");
     script.setAttribute("type", "module");
-    script.textContent = inlineScript(await (frame ??= buildFrame()));
+    frame ??= build({ configFile: false, envDir: false, logLevel: "warn", build: { write: false, minify: true, lib: { entry: join(import.meta.dirname, "view.frame.js"), formats: ["es"] } } })
+      .then(built => (built as [Rolldown.RolldownOutput])[0].output[0].code);
+    script.textContent = inlineScript(await frame);
     document.head.appendChild(script);
     const html = await inlineFiles(this, `<!doctype html>${document.documentElement.outerHTML}`, inDocument, file => this.#sources.add(file));
     return { html, entries: [...styles, ...scripts], base };

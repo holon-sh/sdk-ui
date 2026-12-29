@@ -347,16 +347,30 @@ test("a view shows why the source does not load, keeps the page that did, and ge
   assert.match(moduleOf(fixed, "/styles.css").code, /rebeccapurple/);
 });
 
-test("a view that opens on source that never loaded gets the page with the fix", async () => {
-  const { view, save } = await start(createProject({ "ui/main.js": 'import "./tax.ts";', "ui/tax.ts": "export const = 0.2;" }));
-  const { at, page, error } = await view("at=");
-  assert.equal(page, undefined);
-  assert.match(error, /tax\.ts/);
+test("a view that fails to open retries until it loads", async () => {
+  const project = createProject({
+    "ui/main.js": 'import "./tax.ts";',
+    "ui/tax.ts": "export const = 0.2;",
+    "vite.config.ts": config('{ name: "gate", configureServer({ environments }) { let tries = 0; environments.mcp.hot.on("connection", () => { if (++tries === 1) throw new Error("not ready"); }); } }'),
+  });
+  const { view, save } = await start(project);
+  const cacheDir = join(project, "node_modules/_vite");
+  rmSync(cacheDir, { recursive: true, force: true });
+  writeFileSync(cacheDir, "");
+  let at = "";
+  for (const [pattern, recover] of [[/not ready/], [/ENOTDIR|EEXIST/, () => rmSync(cacheDir, { force: true })], [/tax\.ts/]]) {
+    const next = await view(`at=${at}`);
+    assert.equal(next.page, undefined);
+    assert.match(next.error, pattern);
+    at = next.at;
+    recover?.();
+  }
   await save("ui/tax.ts", "export const rate: number = 0.2;");
   const fixed = await view(`at=${at}`);
   assert.equal(fixed.error, undefined);
   assert.match(fixed.page.html, /<title>Checkout<\/title>/);
   assert.match(moduleOf(fixed, "/tax.ts").code, /rate/);
+  assert.ok(fixed.modules.length < 25);
 });
 
 test("a view outlives a restart of Vite and of the page server", async () => {

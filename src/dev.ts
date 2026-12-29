@@ -3,21 +3,41 @@
 // developer. The page and its HMR WebSocket share HOST:PORT under HOLON_PAGE_BASE, the path browsers load the page at.
 // The platform writes the source and then names what changed on the control socket, HOLON_PAGE_SOCKET. There it also asks
 // for what the app's MCP Apps view reads from ui://page?<query> through its host.
-import { globSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { globSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createControl } from "node:http";
-import { basename, posix, resolve } from "node:path";
+import { basename, join, posix, resolve } from "node:path";
 import { json } from "node:stream/consumers";
 import { gzip } from "node:zlib";
-import { createServer, type Connect, type Plugin } from "vite";
-import { view, viewDocument, type ViewEnvironment } from "./view.js";
+import type { Connect, Plugin } from "vite";
+import type { ViewEnvironment } from "./view.js";
+import { inlineScript } from "./view.protocol.js";
 
 const { HOST: host, PORT: port, HOLON_PAGE_BASE: base, HOLON_PAGE_SOCKET: socket } = process.env;
 if (!host || !port || !base || !socket) throw new Error("holon-ui-dev needs the HOST, PORT, HOLON_PAGE_BASE and HOLON_PAGE_SOCKET that a platform sets; to serve the page yourself, run vite");
 
+mkdirSync("dist/mcp", { recursive: true });
+const staged = `dist/mcp/.index.html.${process.pid}`;
+writeFileSync(staged, `<!doctype html>
+<meta charset="utf-8">
+<title>Development view</title>
+<style>
+  html, body { margin: 0; height: 100%; }
+  iframe { display: block; width: 100%; height: 100%; border: 0; }
+  pre { position: fixed; inset: 0; margin: 0; padding: 16px; overflow: auto; font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; color: #ff8a8a; background: #1b1b1bee; }
+  pre[hidden] { display: none; }
+</style>
+<body><pre hidden></pre></body>
+<script type="module">
+${inlineScript(readFileSync(join(import.meta.dirname, "view.keeper.js"), "utf8"))}</script>
+`);
+renameSync(staged, "dist/mcp/index.html");
+
+const [{ createServer }, { view }] = await Promise.all([import("vite"), import("./view.js")]);
+
 // Vite sends its modules in one piece and uncompressed, and a pre-bundled dependency can be a megabyte of text.
 const compress: Connect.NextHandleFunction = (request, response, next) => {
-  const end = response.end.bind(response) as (...args: unknown[]) => typeof response;
   if (request.method === "GET" && /\bgzip\b/.test(String(request.headers["accept-encoding"]))) {
+    const end = response.end.bind(response) as (...args: unknown[]) => typeof response;
     response.end = ((...args: unknown[]) => {
       const [body] = args;
       if (response.headersSent || response.hasHeader("Content-Encoding") || !(typeof body === "string" || Buffer.isBuffer(body)) || body.length < 1024) return end(...args);
@@ -118,8 +138,7 @@ const control = createControl({ keepAliveTimeout: 0 }, async (request, response)
     } else if (request.method === "GET" && pathname === "/view") {
       const environment = server.environments.mcp as ViewEnvironment;
       const message = searchParams.get("send");
-      if (message !== null) environment.send(JSON.parse(message));
-      response.write(JSON.stringify(message === null ? await environment.view(searchParams.get("at") ?? "") : {}));
+      response.write(message === null ? JSON.stringify(await environment.view(searchParams.get("at") ?? "")) : (environment.send(JSON.parse(message)), "{}"));
     } else response.statusCode = 404;
     response.end();
   } catch (error) {
@@ -134,10 +153,6 @@ process.once("SIGTERM", () => {
   control.close();
   void server.close().finally(() => process.exit());
 });
-
-// The app reads its view from here, and may do so once when it starts, so it has to be there first.
-mkdirSync("dist/mcp", { recursive: true });
-writeFileSync("dist/mcp/index.html", viewDocument);
 
 await server.listen();
 // A server that was killed leaves its socket file, which would refuse the next one.

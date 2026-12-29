@@ -42,6 +42,9 @@ export interface ViewUpdate {
 export function moduleUrl(url: string, base: string): string {
   if (!url.startsWith(base)) return url;
   const [path, query = ""] = url.slice(base.length - 1).split(/\?(.*)/s);
-  const kept = query.split("&").filter(part => part !== "" && part !== "import" && !/^t=\d+$/.test(part));
+  const kept = query.split("&").filter(part => !/^(?:|import|t=\d+)$/.test(part));
   return kept.length ? `${path}?${kept.join("&")}` : path!;
 }
+
+// https://html.spec.whatwg.org/multipage/scripting.html#restrictions-for-contents-of-script-elements
+export const inlineScript = (code: string): string => code.replaceAll("</script", "<\\/script").replaceAll("<!--", "\\x3C!--");
