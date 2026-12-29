@@ -1,8 +1,12 @@
+/**
+ * The Vite plugin that builds an app's page.
+ *
+ * @module holon-ui/vite
+ */
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import TurndownService from "turndown";
-import type { Plugin } from "vite";
+import { defaultClientConditions, type Plugin } from "vite";
 
 /** The members of a server.json (https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json) that describe the app to a reader of its page. */
 interface ServerDetail {
@@ -15,31 +19,56 @@ interface ServerDetail {
   repository?: { url: string };
 }
 
-const domino: { createDocument(html: string): Document } = createRequire(import.meta.url)("@mixmark-io/domino");
-const turndown = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced" });
 const player = `<!doctype html>
 <meta charset="utf-8">
 <style>html,body,video{margin:0;width:100%;height:100%;background:#000}video{object-fit:contain}</style>
 <video src="./og.mp4" poster="./og.png" autoplay loop muted playsinline></video>
 `;
 
-/** Builds the page in ui/index.html twice in one vite build: the web page into dist/web, and into dist/mcp the MCP Apps view, one self-contained HTML file whose holon-ui calls its app through the host. A view that would need a file beside it fails the build. Both describe the app in JSON-LD from the server.json beside ui, unless the page carries its own. The web page also gets the link-preview tags it lacks when server.json has a websiteUrl and the public folder an og.png, with an og.mp4 beside it played in the preview, and an index.md for readers of Markdown, unless the public folder has one. */
+/**
+ * Builds the page twice in one `vite build`: as a web page, and as the view that MCP Apps hosts show.
+ *
+ * ```ts
+ * import { defineConfig } from "vite";
+ * import { holon } from "holon-ui/vite";
+ *
+ * export default defineConfig({ plugins: [holon()] });
+ * ```
+ *
+ * The page is `ui/index.html`. The web page goes to `dist/web`. The view goes to `dist/mcp`, as one HTML file with its
+ * scripts, styles and images inside, because a host loads nothing beside it. The build fails if something can't go inside,
+ * and warns about files of the public folder that the view names, which it won't have.
+ *
+ * The plugin also tells search engines and agents about the app, from the `server.json` beside `ui` or else from what its
+ * code declares:
+ *
+ * - Both pages describe the app in [JSON-LD](https://schema.org/WebApplication), unless `index.html` does.
+ * - The web page gets the tags of a link preview when `server.json` has a `websiteUrl` and the public folder an `og.png`.
+ *   With an `og.mp4` too, the preview plays it. Tags that `index.html` has are kept.
+ * - The web page's text is in `index.md` too, for readers of Markdown, unless the public folder has that file.
+ *
+ * Under `holon dev` nothing is built. The project's own Vite serves the page, so a save shows in the open page at once. A
+ * view that is open in a host updates too. It gets each change through the host, so it needs no network access.
+ */
 export function holon(): Plugin[] {
   let declaration = "";
+  let generated = "";
   let publicDir = "";
-  const readServer = (): ServerDetail | undefined => (existsSync(declaration) ? JSON.parse(readFileSync(declaration, "utf8")) : undefined);
+  const readServer = async (): Promise<ServerDetail | undefined> =>
+    existsSync(declaration) ? JSON.parse(readFileSync(declaration, "utf8")) : existsSync(generated) ? (await import(`data:text/javascript;base64,${readFileSync(generated, "base64")}`)).default : undefined;
   const isPublic = (name: string) => publicDir !== "" && existsSync(join(publicDir, name));
   return [{
     name: "holon:linked-data",
     configResolved(config) {
       declaration = join(dirname(config.root), "server.json");
+      generated = join(dirname(config.root), "generated/holon-ui/server.mjs");
       publicDir = config.publicDir;
     },
     // Puts in each page a JSON-LD data block (https://www.w3.org/TR/json-ld11/#embedding-json-ld-in-html-documents)
     // mapping server.json to a schema.org WebApplication (https://schema.org/WebApplication), unless the page has one.
     // Escaping "<" keeps the text free of "<!--" and "</script" (https://html.spec.whatwg.org/multipage/scripting.html#restrictions-for-contents-of-script-elements).
-    transformIndexHtml(html) {
-      const server = readServer();
+    async transformIndexHtml(html) {
+      const server = await readServer();
       if (!server || /<script\b[^>]*\stype\s*=\s*["']?application\/ld\+json\b/i.test(html)) return [];
       const { name, title, description, version, websiteUrl, icons, repository } = server;
       const children = JSON.stringify({
@@ -60,12 +89,13 @@ export function holon(): Plugin[] {
     applyToEnvironment: ({ name }) => name === "client",
     generateBundle: {
       order: "post",
-      handler(_, bundle) {
+      async handler(_, bundle) {
         const page = bundle["index.html"];
         if (page?.type !== "asset" || typeof page.source !== "string") return;
         const publish = (fileName: string, source: string) => isPublic(fileName) || fileName in bundle || this.emitFile({ type: "asset", fileName, source });
+        const domino: { createDocument(html: string): Document } = createRequire(import.meta.url)("@mixmark-io/domino");
         const document = domino.createDocument(page.source);
-        const server = readServer();
+        const server = await readServer();
         const title = server?.title || document.title || server?.name;
 
         if (server?.websiteUrl && isPublic("og.png")) {
@@ -98,21 +128,24 @@ export function holon(): Plugin[] {
 
         for (const element of document.querySelectorAll('script, style, template, noscript, [hidden], [aria-hidden="true"]')) element.remove();
         const content = document.querySelector("main") ?? document.body;
-        const converted = turndown.turndown(content);
+        const { default: TurndownService } = await import("turndown");
+        const converted = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced" }).turndown(content);
         const markdown = /^#+ [^]*?\n\n[^#]/m.test(converted) ? converted : server && [`# ${title}`, server.description, server.websiteUrl].filter(Boolean).join("\n\n");
         if (markdown) publish("index.md", `${markdown}\n`);
       },
     },
   }, {
     name: "holon",
-    config: () => ({
+    // A built page names its files relatively, so it works at any path. A development server needs the path it serves at.
+    config: (_, { command }) => ({
       root: "ui",
-      base: "./",
+      ...(command === "build" && { base: "./" }),
       builder: {},
       build: { outDir: "../dist/web", emptyOutDir: true },
       environments: {
         mcp: {
           consumer: "client",
+          resolve: { conditions: ["mcp-app", ...defaultClientConditions] },
           build: {
             outDir: "../dist/mcp",
             copyPublicDir: false,
@@ -123,7 +156,6 @@ export function holon(): Plugin[] {
       },
     }),
     applyToEnvironment: ({ name }) => name === "mcp",
-    resolveId: { order: "pre", handler: id => (id === "holon-ui/runtime" ? `${import.meta.dirname}/runtime.host.js` : null) },
     generateBundle: {
       order: "post",
       handler(_, bundle) {

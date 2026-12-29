@@ -1,136 +1,85 @@
 # holon-ui
 
 [![Docs](https://img.shields.io/badge/docs-holonlabs.ai-blue)](https://holonlabs.ai/docs/)
+[![Reference](https://img.shields.io/badge/reference-TypeDoc-blue)](https://holonlabs.ai/docs/reference/holon-ui)
 
-`holon-ui` lets a browser page call your MCP server's tools, with type checking. The same page runs in two places. Inside an MCP Apps host, it appears next to a tool's result. On the open web, it is a regular page that can offer tools to the browser's AI agent through WebMCP.
+Holon allows functions to be usable by both agents (e.g. Claude, ChatGPT) *and* web apps and other services.
 
-## Install
+`holon-ui` is the part for web pages. A page calls your app's functions through a typed client.
 
-```sh
-npm install holon-ui
-npm install -D holon-types typescript vite
-```
-
-## Create an app
-
-```sh
-npx create-holon-app foo
-```
-
-This creates an MCP server with a `greet` tool and a page in `ui/main.ts`.
-
-## Calling your server from the page
-
-The server declares the tool's input and output:
+The app declares a function, here in [TypeScript](https://github.com/holon-sh/sdk-ts). It can also be in [Python](https://github.com/holon-sh/sdk-py) or [Go](https://github.com/holon-sh/sdk-go):
 
 ```ts
-server.registerTool(
-  "greet",
-  {
-    inputSchema: z.strictObject({ name: z.string() }),
-    outputSchema: z.strictObject({ result: z.string() }),
-  },
-  ({ name }) => {
-    const output = { result: `Hello, ${name}!` };
-    return { content: [{ type: "text", text: output.result }], structuredContent: output };
-  },
-);
+// server.ts
+import { App, ToolError } from "holon-sh";
+
+const app = new App({
+  name: "com.example/shop",
+  version: "0.1.0",
+  description: "A shop",
+  page: new URL("./dist/", import.meta.url),
+});
+export default app;
+
+const prices = new Map([["tea", 450]]);
+
+/** Look up what an item costs, in cents. */
+export const price_of = app.fn.read(({ item }: { item: string }): number => {
+  const cents = prices.get(item);
+  if (cents === undefined) throw new ToolError(`${item} is not on sale.`);
+  return cents;
+}, { page: true });
 ```
 
-The page connects and calls it. `holon types check` checks those calls against the server's tools, so a wrong tool name, argument, or result type fails the check:
-
-```sh
-npx holon types check
-```
+The page calls it, and gets what the function returned:
 
 ```ts
+// ui/main.ts, for a page with <form><input name="item"></form> and <output></output>
 import { connect } from "#holon-ui";
 
-const app = await connect();
+const form = document.querySelector("form")!;
+const output = document.querySelector("output")!;
 
-const { result } = await app.tools.greet({ name: "Ada" });
+const { app } = await connect();
 
-await app.tools.great({ name: "Ada" });
-// error TS2551: Property 'great' does not exist on type '{ ... }'. Did you mean 'greet'?
-
-await app.tools.greet({ name: 42 });
-// error TS2322: Type 'number' is not assignable to type 'string'.
-
-result.toFixed();
-// error TS2551: Property 'toFixed' does not exist on type 'string'. Did you mean 'fixed'?
-```
-
-## When a call fails
-
-Throw a `ToolError` to tell the page what went wrong. Any other error stays in your app's logs:
-
-```ts
-throw new ToolError(`There is no item ${sku}.`, { data: { code: "not_found" } });
-```
-
-The page catches a `ToolCallError` with the same message and data:
-
-```ts
-import { ToolCallError } from "#holon-ui";
-
-try {
-  await app.tools.stock({ sku });
-} catch (error) {
-  if (!(error instanceof ToolCallError)) throw error;
-  status.value = error.message; // There is no item nope.
-  const { code } = (error.data ?? {}) as { code?: string };
-  if (code === "not_found") form.reset();
-}
-```
-
-## Tools that run in the page
-
-A page can define its own tools for an AI agent to use, such as selecting shapes on a board the person is looking at. `connect` offers them to whichever agent is present, the host's agent or the browser's:
-
-```ts
-const app = await connect({
-  tools: {
-    select_shapes: {
-      description: "Select shapes on the board the person is looking at.",
-      inputSchema: z.object({ ids: z.array(z.string()) }),
-      outputSchema: z.object({ selected: z.array(z.string()) }),
-      annotations: { destructiveHint: false, openWorldHint: false },
-      execute: ({ ids }) => ({ selected: board.select(ids) }),
-    },
-  },
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const item = String(new FormData(form).get("item"));
+  output.value = `${await app.price_of({ item })} cents`;
 });
 ```
 
-On a web page, the browser's agent can also use your server's tools. Inside a host, the host's agent already has them.
+`holon check` [generates the client](https://holonlabs.ai/docs/types/) and checks every call.
 
-## The call that opened a view
+## Get started
 
-Inside an MCP Apps host, a page opens because a tool ran. `app.opened` is that tool call and its result. On a web page it is `undefined`.
-
-```ts
-const opened = await app.opened;
-if (opened?.tool === "greet") greeting.value = opened.output.result;
+```sh
+npx create-holon-app shop
+cd shop
+npx holon login https://<team>.holon.tools
+npx holon dev
 ```
 
-Features that only exist inside a host are on `app.view`:
+This makes an app with one function and a page that calls it, and runs both in the cloud. `<team>.holon.tools` is your address in Holon Cloud, which is in early access: [request yours](https://holon.tools/).
 
-```ts
-if (app.view) app.view.onhostcontextchanged = ({ theme }) => { if (theme) document.documentElement.style.colorScheme = theme; };
-```
+`holon dev` gives the page a URL, and `holon deploy` puts it in production.
 
-## Building the page
+In a project you already have, run `npm install -D holon-types` and `npx holon init`.
 
-`holon-ui/vite` builds the page twice in one `vite build`, once as a web page and once as a single-file view for MCP Apps hosts:
+## One page, on the web and inside agents
 
-```ts
-import { defineConfig } from "vite";
-import { holon } from "holon-ui/vite";
+The same page runs in two places, from one build:
 
-export default defineConfig({ plugins: [holon()] });
-```
+- **On the web**, it is a regular page at its own URL. It also offers your app's functions to the browser's agent, through [WebMCP](https://webmachinelearning.github.io/webmcp/).
+- **Inside an agent's chat**, it appears next to the answer, as an [MCP App](https://modelcontextprotocol.io/extensions/apps/overview). `page: true` on a function opens it there.
 
-`create-holon-app` sets this up for you.
+Try it: [excalidraw.holon.tools](https://excalidraw.holon.tools) is a board that people and agents draw on together ([source](https://github.com/holon-sh/excalidraw)).
 
-## Community
+## What else a page can do
 
-Ask questions and share what you're building on the [Holon Discord](https://discord.gg/jXExyBdy).
+- **[Show what went wrong](https://holonlabs.ai/docs/#errors).** A function's `ToolError` reaches the page as a `ToolCallError` with the same message.
+- **[Give an agent tools of its own](https://holonlabs.ai/docs/#webmcp)**, such as one that selects shapes on the board the person is looking at.
+- **[Ask the person first](https://holonlabs.ai/docs/#answer-a-confirmation)**, in the browser's dialog or in your own, when a function wants a confirmation.
+- **[Stay up to date](https://holonlabs.ai/docs/#live-updates).** On the web, a page can watch a read or subscribe to events instead of asking again and again.
+- **[Start work that outlives it](https://holonlabs.ai/docs/#tasks).** On the web, a page can start a long task, and the person can come back for the result.
+- **[Send and show files](https://holonlabs.ai/docs/#files).** On the web, a page can also send a file that the person picked.

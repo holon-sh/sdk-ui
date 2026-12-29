@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { createMcpHandler, fromJsonSchema, inputRequired, McpServer } from "@modelcontextprotocol/server";
+import { acceptedContent, createMcpHandler, fromJsonSchema, inputRequired, McpServer } from "@modelcontextprotocol/server";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { z } from "zod";
 import { connect, ToolCallError } from "holon-ui/runtime";
@@ -10,6 +10,7 @@ import { connect, ToolCallError } from "holon-ui/runtime";
 const identity = { name: "example.com/checkout", version: "1" };
 const order = { input: z.strictObject({ id: z.string() }), output: z.object({ total: z.number() }) };
 const empty = async () => ({ content: [] });
+const task = { taskId: "purge-1", createdAt: "2026-12-25T00:00:00Z", lastUpdatedAt: "2026-12-25T00:00:00Z", ttlMs: null };
 
 // Serves an MCP server at /mcp on a local origin, and returns the origin.
 async function serve(t, factory) {
@@ -27,9 +28,9 @@ async function serve(t, factory) {
 }
 
 // Serves the page's own app at /mcp on the page's origin: get_order and tools, each [config, handler], all in the
-// page's contract as a generated one would have them, and what register adds outside it. With origin, the app is
-// somewhere the page cannot reach.
-async function page(t, tools = {}, { register = () => {}, origin } = {}) {
+// page's contract as a generated one would have them, with the marks given, and what register adds outside it. With
+// origin, the app is somewhere the page cannot reach.
+async function page(t, tools = {}, { register = () => {}, origin, marks } = {}) {
   const served = { get_order: [{ description: "Read one order", inputSchema: order.input, outputSchema: order.output, annotations: { readOnlyHint: true } }, async ({ id }) => ({ content: [{ type: "text", text: id }], structuredContent: { total: id.length } })], ...tools };
   origin ??= await serve(t, () => {
     const server = new McpServer({ name: "checkout", version: "1" });
@@ -39,11 +40,11 @@ async function page(t, tools = {}, { register = () => {}, origin } = {}) {
   });
   globalThis.location = { origin };
   t.after(() => { delete globalThis.location; });
-  const contract = { tools: Object.keys(served).map(name => ({ name, inputSchema: { type: "object" }, ...(name === "get_order" && { outputSchema: z.toJSONSchema(order.output) }) })) };
+  const contract = { tools: Object.entries(served).map(([name, [{ outputSchema }]]) => ({ name, inputSchema: { type: "object" }, ...(outputSchema && { outputSchema: z.toJSONSchema(outputSchema) }) })), ...marks };
   return async options => {
-    const app = await connect({ identity, own: "checkout", contract, endpoint: "/mcp" }, options);
-    t.after(() => app.close());
-    return app;
+    const connected = await connect({ identity, own: "checkout", contract, endpoint: "/mcp" }, options);
+    t.after(() => connected.close());
+    return connected;
   };
 }
 
@@ -70,12 +71,12 @@ test("a web page has no view or opening call, and binds its app at a relative or
   const here = await connect({ web: { endpoint: "/mcp", fetch: customFetch } });
   assert.equal(here.view, undefined);
   assert.equal(here.opened, undefined);
-  assert.deepEqual(await here.tools.get_order({ id: "abc" }), { total: 3 });
+  assert.deepEqual(await here.app.get_order({ id: "abc" }), { total: 3 });
   assert.notEqual(customFetch.mock.callCount(), 0);
   const { origin } = globalThis.location;
   globalThis.location = { origin: "http://127.0.0.1:9" };
   const elsewhere = await connect({ web: { endpoint: `${origin}/mcp` } });
-  assert.deepEqual(await elsewhere.tools.get_order({ id: "abcd" }), { total: 4 });
+  assert.deepEqual(await elsewhere.app.get_order({ id: "abcd" }), { total: 4 });
 });
 
 test("a web page offers its own tools and the app's model-visible tools to WebMCP until it closes", async t => {
@@ -86,7 +87,7 @@ test("a web page offers its own tools and the app's model-visible tools to WebMC
     view_only: [{ description: "View only", _meta: { ui: { visibility: ["app"] } } }, empty],
   }, { register: server => server.registerTool("uncontracted", { description: "Added after the contract was generated" }, empty) });
   const { registered, until } = modelContext(t);
-  const app = await connect({ tools: {
+  const { close } = await connect({ tools: {
     select: { description: "Select shapes", inputSchema: z.object({ ids: z.array(z.string()) }), annotations: { title: "Select", openWorldHint: false }, execute: () => ({}) },
   } });
   // MCP's hints read with their own defaults, then translated: unannotated means consequential and untrusted. A tool
@@ -103,51 +104,50 @@ test("a web page offers its own tools and the app's model-visible tools to WebMC
   const fields = ({ title, description, inputSchema, outputSchema, annotations }) => ({ title, description, input: Object.keys(inputSchema?.properties ?? {}), output: Boolean(outputSchema), annotations });
   assert.deepEqual(Object.fromEntries([...registered].map(([name, { tool }]) => [name, fields(tool)])), offered);
 
-  await app.close();
+  await close();
   assert.ok([...registered.values()].every(({ options }) => options.signal.aborted));
 });
 
-test("an agent is not shown file arguments, which it cannot write", async t => {
+test("an agent is offered what the app lists for a client without files, and no tool that takes one", async t => {
   const file = { type: "object", "x-mcp-file": {}, properties: { id: { type: "string" } }, required: ["id"] };
-  const text = { type: "string" };
-  const [linked, next] = [{ $ref: "#/$defs/file" }, { $ref: "#/$defs/page" }];
-  const $defs = { file, page: { properties: { cover: linked, next } } };
-  const schemas = {
-    // Tools that cannot be called without a file, or do nothing without one.
-    upload: { type: "object", properties: { file } },
-    attach: { type: "object", properties: { title: text, file: linked }, required: ["file"], $defs },
-    publish: { type: "object", properties: { title: text, file }, dependentRequired: { title: ["file"] } },
-    copy: { type: "object", properties: { from: { anyOf: [file, text] }, to: { $ref: "#/properties/from/anyOf/1" } }, required: ["to"] },
-    // And what is left of the others.
-    note: { type: "object", properties: { title: text, file: linked, page: next, anyOf: { type: "array", items: file } }, required: ["title", "page"], $defs },
-    source: { type: "object", properties: { source: { anyOf: [{ oneOf: [text, file] }, { anyOf: [file, { type: "array", items: file }] }] } } },
-  };
-  const connect = await page(t, Object.fromEntries(Object.entries(schemas).map(([name, schema]) => [name, [{ description: name, inputSchema: fromJsonSchema(schema) }, empty]])));
+  const connect = await page(t, { upload: [{ description: "Upload", inputSchema: fromJsonSchema({ type: "object", properties: { file } }) }, empty], second: [{ description: "Second" }, empty] });
   const { registered, until } = modelContext(t);
-  await connect();
-  await until("get_order", "note", "source");
-  assert.deepEqual([...registered.keys()].sort(), ["get_order", "note", "source"]);
-  assert.deepEqual(registered.get("note").tool.inputSchema, { type: "object", properties: { title: text, page: next }, required: ["title", "page"], $defs: { page: { properties: { next } } } });
-  assert.deepEqual(registered.get("source").tool.inputSchema.properties, { source: { anyOf: [{ oneOf: [text] }] } });
+  const sent = [];
+  await connect({ web: { endpoint: "/mcp", fetch: (input, init) => { if (init.body) sent.push(JSON.parse(init.body)); return fetch(input, init); } } });
+  await until("get_order", "second");
+  assert.deepEqual([...registered.keys()].sort(), ["get_order", "second"]);
+  const [{ params }] = sent.filter(({ method }) => method === "tools/list");
+  assert.deepEqual(params._meta["io.modelcontextprotocol/clientCapabilities"], { elicitation: { form: {} }, extensions: { "io.modelcontextprotocol/tasks": {} } });
 });
 
 test("an agent's call to an app tool returns its output, fails as the tool did, and stops when cancelled", async t => {
   let started;
+  const read = [];
   const connect = await page(t, {
     text_only: [{}, async () => ({ content: [{ type: "text", text: "plain" }] })],
     broken: [{}, async () => ({ isError: true, content: [{ type: "text", text: "out of stock" }] })],
-    // An agent can only supply arguments, so it cannot answer a question the server asks back.
-    ship: [{}, async () => inputRequired({ inputRequests: { size: inputRequired.elicit({ message: "Which size?", requestedSchema: z.object({ size: z.string() }) }) } })],
+    pack: [{ outputSchema: z.object({ result: z.number() }) }, async () => ({ ...task, resultType: "task", status: "working", taskId: "pack" })],
+    empty_bin: [{}, async () => ({ ...task, resultType: "task", status: "working", taskId: "empty_bin" })],
+    lose: [{}, async () => ({ ...task, resultType: "task", status: "working", taskId: "lose" })],
     slow: [{}, ({ mcpReq: { signal } }) => new Promise(resolve => { started(); signal.addEventListener("abort", () => resolve({ content: [] })); })],
+  }, {
+    marks: { tasks: { pack: true, empty_bin: true, lose: true }, returns: { pack: "value", empty_bin: "void", lose: "void" } },
+    register: server => server.server.setRequestHandler("tasks/get", { params: z.object({ taskId: z.string() }) }, async ({ taskId }) => {
+      assert.ok(!read.includes(taskId), "a task that has ended is read once");
+      read.push(taskId);
+      return { ...task, taskId, status: "completed", result: { content: [], ...(taskId === "pack" && { structuredContent: { result: 3 } }), isError: taskId === "lose" } };
+    }),
   });
   const { registered, until } = modelContext(t);
   await connect();
-  await until("get_order", "text_only", "broken", "ship", "slow");
+  await until("get_order", "text_only", "broken", "slow", "pack", "empty_bin", "lose");
   const execute = (name, input = {}, signal = new AbortController().signal) => registered.get(name).tool.execute(input, { signal });
 
   assert.deepEqual(await execute("get_order", { id: "abcd" }), { total: 4 });
   assert.deepEqual(await execute("text_only"), [{ type: "text", text: "plain" }]);
-  for (const name of ["broken", "ship"]) await assert.rejects(execute(name), ToolCallError, name);
+  await assert.rejects(execute("broken"), ToolCallError);
+  assert.deepEqual([await execute("pack"), await execute("empty_bin")], [{ result: 3 }, []]);
+  await assert.rejects(execute("lose"), ToolCallError);
 
   const cancel = new AbortController();
   const begun = new Promise(resolve => { started = resolve; });
@@ -155,6 +155,87 @@ test("an agent's call to an app tool returns its output, fails as the tool did, 
   await begun;
   cancel.abort();
   await assert.rejects(slow);
+});
+
+test("a tool's question for a yes or no or for one text goes to the person once, unless the page answers it, and any other question is left to the page", async t => {
+  const asking = question => [{}, async ({ mcpReq: { inputResponses } }) => inputResponses
+    ? { isError: !acceptedContent(inputResponses, "answer"), content: [{ type: "text", text: inputResponses.answer.action }], structuredContent: inputResponses.answer }
+    : inputRequired({ inputRequests: { answer: question } })];
+  const connect = await page(t, {
+    remove: asking(inputRequired.elicit({ message: "Remove the order?", requestedSchema: { type: "object", properties: {} } })),
+    clear: asking(inputRequired.elicit({ message: "Remove every order?" })),
+    purge: asking(inputRequired.elicit({ message: "Purge the orders?", requestedSchema: { type: "object", properties: { confirmation: { type: "string", title: "Type purge to confirm" } }, required: ["confirmation"] } })),
+    ship: asking(inputRequired.elicit({ message: "Which size?", requestedSchema: z.object({ size: z.string() }) })),
+    gift: asking(inputRequired.elicit({ message: "Who is it for?", requestedSchema: z.object({ name: z.string(), note: z.string() }) })),
+    split: asking(inputRequired.elicit({ message: "How many parcels?", requestedSchema: z.object({ parcels: z.number() }) })),
+    wrap: asking(inputRequired.elicit({ message: "Which paper?", requestedSchema: { type: "object", properties: { paper: { type: "string", enum: ["plain", "striped"] } }, required: ["paper"] } })),
+    send: asking(inputRequired.elicit({ message: "How fast?", requestedSchema: { type: "object", properties: { speed: { type: "string", oneOf: [{ const: "air", title: "By air" }, { const: "sea", title: "By sea" }] } }, required: ["speed"] } })),
+    link: asking(inputRequired.elicitUrl({ message: "Connect your account.", url: "https://checkout.example/connect" })),
+  });
+  const { registered, until } = modelContext(t);
+  const { app } = await connect();
+  await until("remove");
+  t.after(() => { delete globalThis.confirm; delete globalThis.prompt; });
+  const unanswered = thrown => thrown instanceof ToolCallError && thrown.result.resultType === "input_required";
+
+  globalThis.confirm = t.mock.fn(message => message === "Remove the order?");
+  assert.equal((await app.remove()).content[0].text, "accept");
+  await assert.rejects(app.clear(), { name: "ToolCallError", text: "decline" });
+  assert.deepEqual(globalThis.confirm.mock.calls.map(call => call.arguments), [["Remove the order?"], ["Remove every order?"]]);
+
+  const typed = ["purge", "L", null];
+  globalThis.prompt = t.mock.fn(() => typed.shift());
+  assert.deepEqual((await app.purge()).structuredContent, { action: "accept", content: { confirmation: "purge" } });
+  assert.deepEqual((await app.ship()).structuredContent, { action: "accept", content: { size: "L" } });
+  await assert.rejects(app.purge(), { name: "ToolCallError", text: "decline" });
+  assert.deepEqual(globalThis.prompt.mock.calls.map(call => call.arguments), [["Purge the orders?\nType purge to confirm"], ["Which size?"], ["Purge the orders?\nType purge to confirm"]]);
+
+  globalThis.confirm = t.mock.fn(() => true);
+  globalThis.prompt = t.mock.fn(() => "purge");
+  await assert.rejects(app.remove({}, { elicit: () => ({ action: "cancel" }) }), { text: "cancel" });
+  await assert.rejects(app.purge({}, { elicit: () => ({ action: "cancel" }) }), { text: "cancel" });
+  await assert.rejects(app.gift(), unanswered);
+  await assert.rejects(app.split(), unanswered);
+  await assert.rejects(app.wrap(), unanswered);
+  await assert.rejects(app.send(), unanswered);
+  await assert.rejects(app.link(), unanswered);
+  await assert.rejects(registered.get("remove").tool.execute({}, {}), unanswered);
+  assert.equal((await app.tools.call({ name: "remove", arguments: {} })).resultType, "input_required");
+  assert.equal(globalThis.confirm.mock.callCount(), 0);
+  assert.equal(globalThis.prompt.mock.callCount(), 0);
+
+  delete globalThis.confirm;
+  delete globalThis.prompt;
+  await assert.rejects(app.remove(), unanswered);
+  await assert.rejects(app.purge(), unanswered);
+});
+
+test("starting a function as a task asks the person first, as calling it does, and the page can come back for the result", async t => {
+  const connect = await page(t, {
+    purge: [{}, async ({ mcpReq: { inputResponses } }) => !inputResponses ? inputRequired({ inputRequests: { answer: inputRequired.elicit({ message: "Purge the orders?" }) } })
+      : acceptedContent(inputResponses, "answer") ? { resultType: "task", status: "working", ...task }
+      : { isError: true, content: [{ type: "text", text: "Kept the orders." }] }],
+  }, {
+    marks: { tasks: { purge: true }, reads: { get_order: true } },
+    register: server => server.server.setRequestHandler("tasks/get", { params: z.object({ taskId: z.string() }) }, async ({ taskId }) =>
+      ({ ...task, taskId, status: "completed", result: { content: [{ type: "text", text: `${taskId} is done` }] } })),
+  });
+  const { app } = await connect();
+  t.after(() => { delete globalThis.confirm; });
+
+  globalThis.confirm = t.mock.fn(() => true);
+  const { id } = await app.purge.start();
+  assert.equal(id, "purge-1");
+  assert.equal((await app.purge.task(id).result()).content[0].text, "purge-1 is done");
+  assert.deepEqual(globalThis.confirm.mock.calls.map(call => call.arguments), [["Purge the orders?"]]);
+
+  globalThis.confirm = t.mock.fn(() => false);
+  await assert.rejects(app.purge.start(), { name: "ToolCallError", text: "Kept the orders." });
+  await assert.rejects(app.purge.start({}, { elicit: () => ({ action: "cancel" }) }), { text: "Kept the orders." });
+  assert.equal(globalThis.confirm.mock.callCount(), 1);
+
+  // Only what a function's marks say it can do is on it.
+  assert.deepEqual([typeof app.purge.watch, typeof app.get_order.start, typeof app.get_order.watch], ["undefined", "undefined", "function"]);
 });
 
 test("an agent's call to a page tool runs it with validated input and output and the agent's signal", async t => {
@@ -175,7 +256,7 @@ test("an agent's call to a page tool runs it with validated input and output and
 
 test("other tools are still offered when WebMCP rejects one or the app cannot be listed", async t => {
   t.mock.method(console, "warn", () => {});
-  for (const { failure, origin, reject = () => false, offered } of [
+  for (const { failure, origin, reject, offered } of [
     { failure: "WebMCP rejects a tool", reject: tool => tool.name === "get_order", offered: ["local", "second"] },
     { failure: "the app cannot be listed", origin: "http://127.0.0.1:1", offered: ["local"] },
   ]) {

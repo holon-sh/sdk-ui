@@ -12,9 +12,6 @@
     "node": ">=22.19"
   },
   "sideEffects": false,
-  "publishConfig": {
-    "access": "public"
-  },
   "exports": {
     "./runtime": {
       "types": "./dist/runtime.web.d.ts",
@@ -24,11 +21,17 @@
     "./vite": {
       "types": "./dist/vite.d.ts",
       "default": "./dist/vite.js"
+    },
+    "./files": {
+      "types": "./dist/files.d.ts",
+      "default": "./dist/files.js"
     }
   },
+  "bin": {
+    "holon-ui-dev": "dist/dev.js"
+  },
   "files": [
-    "dist",
-    "README.md"
+    "dist"
   ],
   "scripts": {
     "prepack": "tsc",
@@ -37,11 +40,17 @@
   "dependencies": {
     "@mixmark-io/domino": "^2.3.0",
     "@modelcontextprotocol/client": "^2.6.0",
-    "holon-sh": "^0.0.1-dev.96",
+    "holon-sh": "^0.0.1-dev.194",
     "turndown": "^7.2.5"
   },
   "peerDependencies": {
-    "@modelcontextprotocol/ext-apps": "^2.0.0"
+    "@modelcontextprotocol/ext-apps": "^2.0.0",
+    "vite": "^8.0.0"
+  },
+  "peerDependenciesMeta": {
+    "vite": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@modelcontextprotocol/ext-apps": "^2.2.0",
@@ -50,7 +59,8 @@
     "@types/node": "^22.0.0",
     "@types/turndown": "^5.0.6",
     "typescript": "~7.1.2",
-    "vite": "8.4.2",
+    "vite": "8.4.6",
+    "webmcp-types": "^0.2.1",
     "zod": "4.6.7"
   }
 }

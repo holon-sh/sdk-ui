@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.json",
+  "files": ["../src/runtime.web.ts", "../src/vite.ts", "../src/files.ts"],
+  "include": []
+}

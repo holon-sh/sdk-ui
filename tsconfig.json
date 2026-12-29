@@ -3,7 +3,7 @@
     "target": "es2023",
     "lib": ["es2023", "dom"],
     "module": "nodenext",
-    "types": ["node"],
+    "types": ["node", "webmcp-types"],
     "strict": true,
     "verbatimModuleSyntax": true,
     "erasableSyntaxOnly": true,

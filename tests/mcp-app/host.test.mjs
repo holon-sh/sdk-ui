@@ -22,21 +22,21 @@ async function view(t, { hostContext, tools, viewOptions = { autoResize: false }
   bridge.onsizechange = size => sizes.push(size);
   const [viewTransport, hostTransport] = InMemoryTransport.createLinkedPair();
   await bridge.connect(hostTransport);
-  const app = await connect({ identity, own: "checkout", contract, endpoint: "/mcp/checkout" }, { tools, view: { transport: viewTransport, ...viewOptions } });
-  t.after(async () => { await app.close(); await bridge.close(); });
-  return { app, bridge, sizes };
+  const page = await connect({ identity, own: "checkout", contract, endpoint: "/mcp/checkout" }, { tools, view: { transport: viewTransport, ...viewOptions } });
+  t.after(async () => { await page.close(); await bridge.close(); });
+  return { page, bridge, sizes };
 }
 
 test("a view introduces itself, calls the app through the host, and disconnects on close", async t => {
-  const { app, bridge } = await view(t);
+  const { page, bridge } = await view(t);
   bridge.oncalltool = async ({ arguments: args }) => ({ content: [], structuredContent: { total: args.id.length } });
   bridge.onreadresource = async ({ uri }) => ({ contents: [{ uri, mimeType: "application/json", text: JSON.stringify({ total: 1 }) }] });
-  assert.ok(app.view instanceof App);
+  assert.ok(page.view instanceof App);
   assert.deepEqual(bridge.getAppVersion(), { name: "example.com/checkout", version: "1.2.0" });
-  assert.deepEqual(await app.tools.get_order({ id: "abc" }), { total: 3 });
-  assert.deepEqual(await app.resources["orders://summary"].read(), { total: 1 });
+  assert.deepEqual(await page.app.get_order({ id: "abc" }), { total: 3 });
+  assert.deepEqual(await page.app.resources["orders://summary"].read(), { total: 1 });
   const closed = new Promise(resolve => { bridge.onclose = resolve; });
-  await app.close();
+  await page.close();
   await closed;
 });
 
@@ -75,16 +75,17 @@ test("the host's agent lists the page's tools and gets each outcome as an MCP re
 test("opened is the call that opened the view, with what its tool returns", async t => {
   const toolInfo = { id: 1, tool: { name: "get_order", inputSchema: { type: "object" } } };
   const open = async (hostContext, send) => {
-    const { app, bridge } = await view(t, { hostContext });
+    const { page, bridge } = await view(t, { hostContext });
     await bridge.sendToolInput({ arguments: { id: "abc" } });
     await send(bridge);
-    return app.opened;
+    return page.opened;
   };
   assert.deepEqual(await open({ toolInfo }, bridge => bridge.sendToolResult({ content: [], structuredContent: { total: 3 } })), { tool: "get_order", input: { id: "abc" }, output: { total: 3 } });
   await assert.rejects(open({ toolInfo }, bridge => bridge.sendToolResult({ isError: true, content: [{ type: "text", text: "No such order." }] })), ToolCallError);
   await assert.rejects(open({ toolInfo }, bridge => bridge.sendToolCancelled({ reason: "The person stopped it." })), /The person stopped it/);
-  // Without toolInfo, the host does not say which tool it was, so the call comes as delivered.
-  assert.deepEqual(await open({}, bridge => bridge.sendToolResult({ content: [], structuredContent: { total: 3 } })), { tool: undefined, input: { id: "abc" }, output: { content: [], structuredContent: { total: 3 } } });
+  // Without toolInfo, the host does not say which tool it was, and a tool named as an MCP namespace has no function, so
+  // the call comes as delivered.
+  for (const hostContext of [{}, { toolInfo: { id: 1, tool: { name: "tools", inputSchema: { type: "object" } } } }]) assert.deepEqual(await open(hostContext, bridge => bridge.sendToolResult({ content: [], structuredContent: { total: 3 } })), { tool: undefined, input: { id: "abc" }, output: { content: [], structuredContent: { total: 3 } } });
 });
 
 test("an opening call that fails is no unhandled rejection when the page ignores it", async t => {
@@ -94,20 +95,44 @@ test("an opening call that fails is no unhandled rejection when the page ignores
   await new Promise(resolve => setImmediate(resolve));
 });
 
-test("a view reports its size to the host unless the page turns that off", async t => {
-  // A frame 640px wide around content 480px tall, as a browser measures them.
+test("a view reports its size to the host until it closes, unless the page turns that off", async t => {
+  // A frame 640px wide around content 480px tall, as a browser measures them. When the content changes height, a
+  // browser tells each observer watching the document, and it runs what was requested for the next frame as it draws.
+  let height = 480;
+  const observers = new Set();
+  const requested = [];
   const browser = {
     window: { innerWidth: 640 },
-    document: { documentElement: { style: { height: "" }, getBoundingClientRect: () => ({ height: 480 }) }, body: {} },
-    requestAnimationFrame: callback => callback(),
-    ResizeObserver: class { observe() {} disconnect() {} },
+    document: { documentElement: { style: { height: "" }, getBoundingClientRect: () => ({ height }) }, body: {} },
+    requestAnimationFrame: callback => requested.push(callback),
+    ResizeObserver: class {
+      constructor(changed) { this.changed = changed; }
+      observe() { observers.add(this); }
+      disconnect() { observers.delete(this); }
+    },
+  };
+  const resize = to => { height = to; for (const observer of observers) observer.changed(); };
+  const draw = async () => {
+    for (const callback of requested.splice(0)) callback();
+    // Let the host receive what the views sent, and node:test report an unhandled rejection.
+    await new Promise(resolve => setImmediate(resolve));
   };
   Object.assign(globalThis, browser);
   t.after(() => { for (const name of Object.keys(browser)) delete globalThis[name]; });
-  const { sizes } = await view(t, { viewOptions: {} });
+  const { page, sizes } = await view(t, { viewOptions: {} });
   const { sizes: unreported } = await view(t, { viewOptions: { autoResize: false } });
-  // Let the host receive what the views sent.
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(sizes, [{ width: 640, height: 480 }]);
+  await draw();
+  resize(600);
+  await draw();
+  const reported = [{ width: 640, height: 480 }, { width: 640, height: 600 }];
+  assert.deepEqual(sizes, reported);
+  // The page closes between a change and the frame that would report it, and the content changes again afterwards.
+  resize(720);
+  await page.close();
+  await draw();
+  assert.equal(observers.size, 0, "a closed view still watches the document");
+  resize(840);
+  await draw();
+  assert.deepEqual(sizes, reported);
   assert.deepEqual(unreported, []);
 });

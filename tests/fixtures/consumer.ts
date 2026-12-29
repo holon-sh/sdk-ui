@@ -1,10 +1,20 @@
-import type { Connect, ToolClient } from "holon-ui/runtime";
+import type { AppClient, Connect } from "holon-ui/runtime";
+import type { Accept, File, MaxSize } from "holon-ui/files";
 import { z } from "zod";
 
-type FileInput = { id: string; mimeType: string; size: number };
-declare const connect: Connect<ToolClient<{ get_order: { orderId: string }; list_orders: { status?: string }; upload: { file: FileInput; crop: [number, number] } }, { get_order: { total: number } }, {}, {}, {}>>;
+interface Shop {
+  inputs: { get_order: { orderId: string }; list_orders: { status?: string }; count_orders: {}; export_pdf: { orderId: string }; upload: { file: File & Accept<".png"> & MaxSize<1024>; crop: [number, number] }; tasks: { list: string } };
+  outputs: { get_order: { total: number }; count_orders: { result: string }; tasks: { open: number } };
+  returns: { count_orders: "value" };
+  resources: { "orders://summary": { total: number } };
+  subscriptions: { order_placed: { store: string } };
+  occurrences: { order_placed: { sku: string } };
+  tasks: { count_orders: true };
+  reads: { get_order: true };
+}
+declare const connect: Connect<Shop>;
 
-const app = await connect({
+const { app, view, opened } = await connect({
   tools: {
     select: { description: "Select", inputSchema: z.object({ ids: z.array(z.string()) }), execute: ({ ids }, { signal }) => ids.length + Number(signal.aborted) },
     // A tool without an input schema leaves the others' inputs inferred.
@@ -13,26 +23,53 @@ const app = await connect({
     wrong: { description: "Wrong", inputSchema: z.object({ ids: z.array(z.string()) }), execute: ({ names }) => names },
   },
 });
-(await app.tools.get_order({ orderId: "own" })).total.toFixed();
+(await app.get_order({ orderId: "own" })).total.toFixed();
+(await app.export_pdf({ orderId: "own" })).content[0].type.trim();
+(await app.resources["orders://summary"].read()).total.toFixed();
+const listed = await app.tools.call({ name: "tasks", arguments: { list: "inbox" } });
+if (listed.resultType === "complete" && !listed.isError) listed.structuredContent.open.toFixed();
+app.get_order.prepare({ orderId: "own" }).arguments;
+// @ts-expect-error A tool named as one of MCP's namespaces is called by name.
+void app.tasks({ list: "inbox" });
 // A tool with no required input is called without one.
-void app.tools.list_orders();
-if (app.view) {
+void app.list_orders();
+if (view) {
   // @ts-expect-error A host cannot upload a Blob.
-  void app.tools.upload({ file: new Blob(["x"]), crop: [0, 1] });
+  void app.upload({ file: new Blob(["x"]), crop: [0, 1] });
   // @ts-expect-error The tool takes two numbers.
-  void app.tools.upload({ file: { id: "f", mimeType: "image/png", size: 1 }, crop: [0, 1, 2] });
+  void app.upload({ file: { id: "f", mimeType: "image/png", size: 1 }, crop: [0, 1, 2] });
+  // @ts-expect-error A host cannot upload a Blob by the tool's name either.
+  void app.tools.call({ name: "upload", arguments: { file: new Blob(["x"]), crop: [0, 1] } });
   // @ts-expect-error A host does not relay the tool's questions.
-  void app.tools.get_order({ orderId: "own" }, { elicit: async () => ({ action: "decline" }) });
-  void app.callTool({ name: "list_orders", arguments: {} }, { timeout: 1000 });
+  void app.get_order({ orderId: "own" }, { elicit: async () => ({ action: "decline" }) });
+  void app.tools.call({ name: "list_orders", arguments: {} }, { timeout: 1000 });
+  // @ts-expect-error A host cannot list the app's tools.
+  void app.tools.list();
+  // @ts-expect-error A host does not relay the tool's questions.
+  void app.tools.call({ name: "tasks", arguments: { list: "inbox" } }, { elicit: async () => ({ action: "decline" }) });
+  // @ts-expect-error A host relays no tasks.
+  void app.count_orders.start();
+  // @ts-expect-error Nor the notices that a watched read listens for.
+  void app.get_order.watch({ orderId: "own" });
+  // @ts-expect-error Nor events.
+  void app.order_placed;
 } else {
-  void app.tools.upload({ file: new Blob(["x"]), crop: [0, 1] });
+  const web: AppClient<Shop> = app;
 }
-const opened = await app.opened;
+const call = await opened;
 // @ts-expect-error Until narrowed by its tool, the output is not known.
-opened?.output.total;
-if (opened?.tool === "get_order") opened.output.total.toFixed();
-if (opened?.tool === "list_orders") opened.input.status?.trim();
+call?.output.total;
+if (call?.tool === "get_order") call.output.total.toFixed();
+if (call?.tool === "list_orders") call.input.status?.trim();
+if (call?.tool === "upload") {
+  call.input.file.mimeType.trim();
+  // @ts-expect-error The host passes on what the call sent for the file, not the file.
+  call.input.file.stream();
+}
+if (call?.tool === "count_orders") call.output.trim();
 // @ts-expect-error The view is undefined on a web page.
-app.view.close();
+view.close();
 // @ts-expect-error A page tool cannot take the name of one of the app's tools.
 connect({ tools: { get_order: { description: "Shadow", execute: () => {} } } });
+// @ts-expect-error Nor one that is called by name.
+connect({ tools: { tasks: { description: "Shadow", execute: () => {} } } });
