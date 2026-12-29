@@ -4,8 +4,8 @@ import { z } from "zod";
 
 interface Shop {
   inputs: { get_order: { orderId: string }; list_orders: { status?: string }; count_orders: {}; export_pdf: { orderId: string }; upload: { file: File & Accept<".png"> & MaxSize<1024>; crop: [number, number] }; tasks: { list: string } };
-  outputs: { get_order: { total: number }; tasks: { open: number } };
-  returns: { count_orders: "text"; export_pdf: "file" };
+  outputs: { get_order: { total: number }; count_orders: { result: string }; tasks: { open: number } };
+  returns: { count_orders: "value" };
   resources: { "orders://summary": { total: number } };
   subscriptions: { order_placed: { store: string } };
   occurrences: { order_placed: { sku: string } };
@@ -24,7 +24,7 @@ const { app, view, opened } = await connect({
   },
 });
 (await app.get_order({ orderId: "own" })).total.toFixed();
-(await app.export_pdf({ orderId: "own" })).name.trim();
+(await app.export_pdf({ orderId: "own" })).content[0].type.trim();
 (await app.resources["orders://summary"].read()).total.toFixed();
 const listed = await app.tools.call({ name: "tasks", arguments: { list: "inbox" } });
 if (listed.resultType === "complete" && !listed.isError) listed.structuredContent.open.toFixed();
