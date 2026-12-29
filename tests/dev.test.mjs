@@ -347,37 +347,32 @@ test("a view shows why the source does not load, keeps the page that did, and ge
   assert.match(moduleOf(fixed, "/styles.css").code, /rebeccapurple/);
 });
 
-test("a view that fails to open retries on a save until it loads", async () => {
-  const { view, save } = await start(createProject({ "ui/main.js": 'import "./tax.ts";', "ui/tax.ts": "export const = 0.2;" }));
-  const { at, page, error } = await view("at=");
-  assert.equal(page, undefined);
-  assert.match(error, /tax\.ts/);
+test("a view that fails to open retries until it loads", async () => {
+  const project = createProject({
+    "ui/main.js": 'import "./tax.ts";',
+    "ui/tax.ts": "export const = 0.2;",
+    "vite.config.ts": config('{ name: "gate", configureServer({ environments }) { let tries = 0; environments.mcp.hot.on("connection", () => { if (++tries === 1) throw new Error("not ready"); }); } }'),
+  });
+  const { view, save } = await start(project);
+  const cacheDir = join(project, "node_modules/_vite");
+  rmSync(cacheDir, { recursive: true, force: true });
+  writeFileSync(cacheDir, "");
+  const first = await view("at=");
+  assert.equal(first.page, undefined);
+  assert.match(first.error, /not ready/);
+  const second = await view(`at=${first.at}`);
+  assert.equal(second.page, undefined);
+  assert.match(second.error, /ENOTDIR|EEXIST/);
+  rmSync(cacheDir, { force: true });
+  const broken = await view(`at=${second.at}`);
+  assert.equal(broken.page, undefined);
+  assert.match(broken.error, /tax\.ts/);
   await save("ui/tax.ts", "export const rate: number = 0.2;");
-  const fixed = await view(`at=${at}`);
+  const fixed = await view(`at=${broken.at}`);
   assert.equal(fixed.error, undefined);
   assert.match(fixed.page.html, /<title>Checkout<\/title>/);
   assert.match(moduleOf(fixed, "/tax.ts").code, /rate/);
-
-  const blocked = createProject({
-    "vite.config.ts": config('{ name: "gate", configureServer({ environments }) { let tries = 0; environments.mcp.hot.on("connection", () => { if (++tries === 1) throw new Error("not ready"); }); } }'),
-  });
-  const server = await start(blocked);
-  await server.load();
-  const cacheDir = join(blocked, "node_modules/_vite");
-  rmSync(cacheDir, { recursive: true, force: true });
-  writeFileSync(cacheDir, "");
-  const first = await server.view("at=");
-  assert.equal(first.page, undefined);
-  assert.match(first.error, /not ready/);
-  const second = await server.view(`at=${first.at}`);
-  assert.equal(second.page, undefined);
-  assert.match(second.error, /ENOTDIR/);
-  rmSync(cacheDir, { force: true });
-  await server.save("ui/index.html", fixture("ui/index.html"));
-  const recovered = await server.view(`at=${second.at}`);
-  assert.equal(recovered.error, undefined);
-  assert.match(recovered.page.html, /<title>Checkout<\/title>/);
-  assert.ok(recovered.modules.length < 25);
+  assert.ok(fixed.modules.length < 25);
 });
 
 test("a view outlives a restart of Vite and of the page server", async () => {

@@ -55,8 +55,7 @@ export class ViewEnvironment extends DevEnvironment {
   // The files that make the document.
   readonly #sources = new Set<string>();
   #server: ViteDevServer | undefined;
-  #opened = false;
-  #listened = false;
+  #started: Promise<void> | undefined;
   #work: Promise<void> | undefined;
   #revision = 0;
   // A page of an older revision than this has to start over: its document changed, or what Vite said to it is forgotten.
@@ -90,10 +89,7 @@ export class ViewEnvironment extends DevEnvironment {
 
   /** What changed since the update that a view names, once there is something. */
   async view(at: string): Promise<ViewUpdate> {
-    if (this.#server && (!this.#opened || (!this.#listened && !this.#work))) {
-      this.#opened = true;
-      this.#schedule();
-    }
+    if (this.#server && !this.#started) this.#work = (this.#work ?? Promise.resolve()).then(() => this.#refresh());
     const [boot, revision] = at.split(".");
     const seen = boot === this.#boot ? Number(revision) : 0;
     if (seen >= this.#revision) await once(changes, "change", { signal: AbortSignal.timeout(longestWait) }).catch(() => {});
@@ -116,17 +112,13 @@ export class ViewEnvironment extends DevEnvironment {
   }
 
   #take(payload: HotPayload) {
-    if (this.#opened) this.#pending.push(payload);
+    if (this.#work) this.#pending.push(payload);
     this.#schedule();
   }
 
   // Refreshes once more after the refresh that runs, if a view ever asked for the page.
   #schedule() {
-    if (!this.#opened) return;
-    const next = (this.#work ?? Promise.resolve()).then(() => this.#refresh()).finally(() => {
-      if (this.#work === next) this.#work = undefined;
-    });
-    this.#work = next;
+    this.#work = this.#work?.then(() => this.#refresh());
   }
 
   // Makes a revision of what the source is now. One that does not load keeps the page and what Vite said until one does.
@@ -134,11 +126,13 @@ export class ViewEnvironment extends DevEnvironment {
     const payloads = this.#pending.splice(0);
     const revision = this.#revision + 1;
     try {
-      if (!this.#listened) {
+      await (this.#started ??= (async () => {
         if (this.depsOptimizer?.initState === "initializing") this.depsOptimizer.initState = "idle";
         await super.listen(this.#server!);
-        this.#listened = true;
-      }
+      })().catch((error: unknown) => {
+        this.#started = undefined;
+        throw error;
+      }));
       const page = !this.#page || payloads.some(({ type }) => type === "full-reload") ? await this.#read() : this.#page;
       const modules = await this.#load(page, revision);
       if (page !== this.#page) {
