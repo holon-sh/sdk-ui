@@ -77,6 +77,7 @@ Try it: [excalidraw.holon.tools](https://excalidraw.holon.tools) is a board that
 
 ## What else a page can do
 
+- **[Show what went wrong](https://holonlabs.ai/docs/#errors).** A function's `ToolError` reaches the page as a `ToolCallError` with the same message.
 - **[Give an agent tools of its own](https://holonlabs.ai/docs/#webmcp)**, such as one that selects shapes on the board the person is looking at.
 - **[Ask the person first](https://holonlabs.ai/docs/#answer-a-confirmation)**, in the browser's dialog or in your own, when a function wants a confirmation.
 - **[Stay up to date](https://holonlabs.ai/docs/#live-updates).** On the web, a page can watch a read or subscribe to events instead of asking again and again.
