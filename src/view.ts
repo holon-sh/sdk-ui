@@ -127,6 +127,7 @@ export class ViewEnvironment extends DevEnvironment {
     const revision = this.#revision + 1;
     try {
       if (!this.#listened) {
+        if (this.depsOptimizer?.initState === "initializing") this.depsOptimizer.initState = "idle";
         await super.listen(this.#server!);
         this.#listened = true;
       }

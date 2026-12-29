@@ -377,6 +377,22 @@ test("a view that fails to open retries on a save until it loads", async () => {
   const reloaded = await gated.view(`at=${loaded.at}`);
   assert.equal(reloaded.error, undefined);
   assert.match(reloaded.page.html, /<title>Orders<\/title>/);
+
+  const blocked = createProject();
+  const cached = await start(blocked);
+  await cached.load();
+  const cacheDir = join(blocked, "node_modules/_vite");
+  rmSync(cacheDir, { recursive: true, force: true });
+  writeFileSync(cacheDir, "");
+  const blockedView = await cached.view("at=");
+  assert.equal(blockedView.page, undefined);
+  assert.match(blockedView.error, /ENOTDIR/);
+  rmSync(cacheDir, { force: true });
+  await cached.save("ui/index.html", fixture("ui/index.html"));
+  const recovered = await cached.view(`at=${blockedView.at}`);
+  assert.equal(recovered.error, undefined);
+  assert.match(recovered.page.html, /<title>Checkout<\/title>/);
+  assert.ok(recovered.modules.length < 25);
 });
 
 test("a view outlives a restart of Vite and of the page server", async () => {
