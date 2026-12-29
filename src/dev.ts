@@ -5,6 +5,8 @@
 // for what the app's MCP Apps view reads from ui://page?<query> through its host.
 import { globSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, posix, resolve } from "node:path";
+import { json } from "node:stream/consumers";
+import { gzip } from "node:zlib";
 import type { Connect, Plugin } from "vite";
 import type { ViewEnvironment } from "./view.js";
 import { inlineScript } from "./view.protocol.js";
@@ -30,9 +32,8 @@ ${inlineScript(readFileSync(join(import.meta.dirname, "view.keeper.js"), "utf8")
 `);
 renameSync(staged, "dist/mcp/index.html");
 
-const [{ createServer: createControl }, { gzip }, { createServer }, { view }] = await Promise.all([
+const [{ createServer: createControl }, { createServer }, { view }] = await Promise.all([
   import("node:http"),
-  import("node:zlib"),
   import("vite"),
   import("./view.js"),
 ]);
@@ -128,7 +129,6 @@ const control = createControl({ keepAliveTimeout: 0 }, async (request, response)
   try {
     const { pathname, searchParams } = new URL(request.url!, "http://localhost");
     if (request.method === "POST" && pathname === "/changed") {
-      const { json } = await import("node:stream/consumers");
       const { changed = [], removed = [] } = await json(request) as { changed?: string[]; removed?: string[] };
       for (const path of changed) {
         server.watcher.emit(known.has(path) ? "change" : "add", resolve(path));
