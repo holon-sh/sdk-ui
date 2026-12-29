@@ -9,8 +9,6 @@ import { stripVTControlCharacters } from "node:util";
 import { build, createServerHotChannel, DevEnvironment, isCSSRequest, type HotPayload, type Plugin, type ResolvedConfig, type Rolldown, type ViteDevServer } from "vite";
 import { moduleUrl, type ViewModule, type ViewPage, type ViewUpdate } from "./view.protocol.js";
 
-const domino: { createDocument(html: string): Document } = createRequire(import.meta.url)("@mixmark-io/domino");
-
 // https://html.spec.whatwg.org/multipage/scripting.html#restrictions-for-contents-of-script-elements
 const inlineScript = (code: string) => code.replaceAll("</script", "<\\/script").replaceAll("<!--", "\\x3C!--");
 
@@ -176,6 +174,7 @@ export class ViewEnvironment extends DevEnvironment {
   // Reads the document as Vite serves it, and takes out what the view runs through the module runner.
   async #read(): Promise<ViewPage> {
     const { root, base, publicDir } = this.getTopLevelConfig();
+    const domino: { createDocument(html: string): Document } = createRequire(import.meta.url)("@mixmark-io/domino");
     const document = domino.createDocument(await this.#server!.transformIndexHtml("/index.html", readFileSync(join(root, "index.html"), "utf8"), "/index.html"));
     const styles: string[] = [];
     const scripts: string[] = [];

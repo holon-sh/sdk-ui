@@ -6,7 +6,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import TurndownService from "turndown";
 import { defaultClientConditions, type Plugin } from "vite";
 
 /** The members of a server.json (https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json) that describe the app to a reader of its page. */
@@ -20,8 +19,6 @@ interface ServerDetail {
   repository?: { url: string };
 }
 
-const domino: { createDocument(html: string): Document } = createRequire(import.meta.url)("@mixmark-io/domino");
-const turndown = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced" });
 const player = `<!doctype html>
 <meta charset="utf-8">
 <style>html,body,video{margin:0;width:100%;height:100%;background:#000}video{object-fit:contain}</style>
@@ -96,6 +93,7 @@ export function holon(): Plugin[] {
         const page = bundle["index.html"];
         if (page?.type !== "asset" || typeof page.source !== "string") return;
         const publish = (fileName: string, source: string) => isPublic(fileName) || fileName in bundle || this.emitFile({ type: "asset", fileName, source });
+        const domino: { createDocument(html: string): Document } = createRequire(import.meta.url)("@mixmark-io/domino");
         const document = domino.createDocument(page.source);
         const server = await readServer();
         const title = server?.title || document.title || server?.name;
@@ -130,7 +128,8 @@ export function holon(): Plugin[] {
 
         for (const element of document.querySelectorAll('script, style, template, noscript, [hidden], [aria-hidden="true"]')) element.remove();
         const content = document.querySelector("main") ?? document.body;
-        const converted = turndown.turndown(content);
+        const { default: TurndownService } = await import("turndown");
+        const converted = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced" }).turndown(content);
         const markdown = /^#+ [^]*?\n\n[^#]/m.test(converted) ? converted : server && [`# ${title}`, server.description, server.websiteUrl].filter(Boolean).join("\n\n");
         if (markdown) publish("index.md", `${markdown}\n`);
       },
