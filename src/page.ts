@@ -1,6 +1,6 @@
 import type { App, AppOptions } from "@modelcontextprotocol/ext-apps";
 import type { StandardSchemaV1, StandardSchemaWithJSON, ToolAnnotations } from "@modelcontextprotocol/client";
-import type { AppClient, AsData, CallMetadata, CallOptions, Contract, EndpointBinding, Identity, Server, SessionClient, ToolResult, Tools, Untyped } from "holon-sh/runtime";
+import type { AppClient, AsData, CallMetadata, CallOptions, Contract, EndpointBinding, Identity, Preparable, Server, SessionClient, ToolResult, Tools, Untyped } from "holon-sh/runtime";
 
 /**
  * A tool that the page offers to an agent. It runs in the browser and acts on what the person is looking at.
@@ -77,6 +77,14 @@ export interface ConnectOptions<S extends Record<string, unknown> = {}, O extend
  */
 export type HostCallOptions = Pick<CallOptions, "signal" | "timeout">;
 /**
+ * A function of the page's own app, called through an MCP Apps host.
+ *
+ * @category The connected page
+ */
+export interface HostFunction<I, O> extends Preparable<I> {
+  (...input: [...Parameters<Preparable<I>["prepare"]>, options?: HostCallOptions]): Promise<O>;
+}
+/**
  * The page's own app, called through an MCP Apps host: each function under its name, `tools.call` for the whole MCP result,
  * and the app's `resources`. A host passes on JSON alone, so a function that takes a file can't be given a `Blob` here.
  *
@@ -84,7 +92,7 @@ export type HostCallOptions = Pick<CallOptions, "signal" | "timeout">;
  * @category The connected page
  */
 export type HostClient<S extends Server> = {
-  readonly [K in keyof Tools<S>]: ((...input: [...Parameters<Tools<S>[K]["prepare"]>, options?: HostCallOptions]) => ReturnType<Tools<S>[K]>) & Pick<Tools<S>[K], "prepare">;
+  readonly [K in keyof Tools<S>]: HostFunction<S["inputs"][K & keyof S["inputs"]], Awaited<ReturnType<Tools<S>[K]>>>;
 } & {
   readonly tools: {
     readonly call: <K extends keyof S["inputs"] & string>(request: CallMetadata & { name: K; arguments: AsData<S["inputs"][K]> }, options?: HostCallOptions) => Promise<ToolResult<K extends keyof S["tasks"] ? unknown : K extends keyof S["outputs"] ? S["outputs"][K] : unknown>>;
