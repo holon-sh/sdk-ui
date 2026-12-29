@@ -1,6 +1,5 @@
 {
   "extends": "../tsconfig.json",
-  "compilerOptions": { "noEmit": true },
   "files": ["../src/runtime.web.ts", "../src/vite.ts", "../src/files.ts"],
   "include": []
 }
