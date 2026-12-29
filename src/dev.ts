@@ -36,8 +36,8 @@ const [{ createServer }, { view }] = await Promise.all([import("vite"), import("
 
 // Vite sends its modules in one piece and uncompressed, and a pre-bundled dependency can be a megabyte of text.
 const compress: Connect.NextHandleFunction = (request, response, next) => {
-  const end = response.end.bind(response) as (...args: unknown[]) => typeof response;
   if (request.method === "GET" && /\bgzip\b/.test(String(request.headers["accept-encoding"]))) {
+    const end = response.end.bind(response) as (...args: unknown[]) => typeof response;
     response.end = ((...args: unknown[]) => {
       const [body] = args;
       if (response.headersSent || response.hasHeader("Content-Encoding") || !(typeof body === "string" || Buffer.isBuffer(body)) || body.length < 1024) return end(...args);
@@ -138,8 +138,7 @@ const control = createControl({ keepAliveTimeout: 0 }, async (request, response)
     } else if (request.method === "GET" && pathname === "/view") {
       const environment = server.environments.mcp as ViewEnvironment;
       const message = searchParams.get("send");
-      if (message !== null) environment.send(JSON.parse(message));
-      response.write(JSON.stringify(message === null ? await environment.view(searchParams.get("at") ?? "") : {}));
+      response.write(message === null ? JSON.stringify(await environment.view(searchParams.get("at") ?? "")) : (environment.send(JSON.parse(message)), "{}"));
     } else response.statusCode = 404;
     response.end();
   } catch (error) {

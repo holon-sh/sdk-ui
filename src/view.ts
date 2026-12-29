@@ -35,11 +35,6 @@ async function inlineFiles(environment: DevEnvironment, text: string, before: st
 }
 
 let frame: Promise<string> | undefined;
-// Bundles the script that runs the page, because the module runner in it is the one of the project's own Vite.
-const buildFrame = async () => {
-  const [{ output: [{ code }] }] = await build({ configFile: false, envDir: false, logLevel: "warn", build: { write: false, minify: true, lib: { entry: join(import.meta.dirname, "view.frame.js"), formats: ["es"] } } }) as [Rolldown.RolldownOutput];
-  return code;
-};
 
 // Wakes the views that wait for a change.
 const changes = new EventEmitter().setMaxListeners(0);
@@ -89,7 +84,7 @@ export class ViewEnvironment extends DevEnvironment {
 
   /** What changed since the update that a view names, once there is something. */
   async view(at: string): Promise<ViewUpdate> {
-    if (this.#server && !this.#started) this.#work = (this.#work ?? Promise.resolve()).then(() => this.#refresh());
+    if (this.#server && !this.#started) this.#schedule();
     const [boot, revision] = at.split(".");
     const seen = boot === this.#boot ? Number(revision) : 0;
     if (seen >= this.#revision) await once(changes, "change", { signal: AbortSignal.timeout(longestWait) }).catch(() => {});
@@ -112,13 +107,11 @@ export class ViewEnvironment extends DevEnvironment {
   }
 
   #take(payload: HotPayload) {
-    if (this.#work) this.#pending.push(payload);
-    this.#schedule();
+    if (this.#work) { this.#pending.push(payload); this.#schedule(); }
   }
 
-  // Refreshes once more after the refresh that runs, if a view ever asked for the page.
   #schedule() {
-    this.#work = this.#work?.then(() => this.#refresh());
+    this.#work = (this.#work ?? Promise.resolve()).then(() => this.#refresh());
   }
 
   // Makes a revision of what the source is now. One that does not load keeps the page and what Vite said until one does.
@@ -177,7 +170,9 @@ export class ViewEnvironment extends DevEnvironment {
     }
     const script = document.createElement("script");
     script.setAttribute("type", "module");
-    script.textContent = inlineScript(await (frame ??= buildFrame()));
+    frame ??= build({ configFile: false, envDir: false, logLevel: "warn", build: { write: false, minify: true, lib: { entry: join(import.meta.dirname, "view.frame.js"), formats: ["es"] } } })
+      .then(built => (built as [Rolldown.RolldownOutput])[0].output[0].code);
+    script.textContent = inlineScript(await frame);
     document.head.appendChild(script);
     const html = await inlineFiles(this, `<!doctype html>${document.documentElement.outerHTML}`, inDocument, file => this.#sources.add(file));
     return { html, entries: [...styles, ...scripts], base };
