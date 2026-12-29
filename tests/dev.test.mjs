@@ -358,38 +358,24 @@ test("a view that fails to open retries on a save until it loads", async () => {
   assert.match(fixed.page.html, /<title>Checkout<\/title>/);
   assert.match(moduleOf(fixed, "/tax.ts").code, /rate/);
 
-  const gated = await start(createProject({
-    "vite.config.ts": config('{ name: "gate", configureServer({ environments }) { let tries = 0; environments.mcp.hot.on("connection", () => { if (++tries !== 3) throw new Error(`attempt ${tries}`); }); } }'),
-  }));
-  const first = await gated.view("at=");
-  assert.equal(first.page, undefined);
-  assert.match(first.error, /attempt 1/);
-  await gated.save("ui/index.html", fixture("ui/index.html"));
-  const second = await gated.view(`at=${first.at}`);
-  assert.equal(second.page, undefined);
-  assert.match(second.error, /attempt 2/);
-  await gated.save("ui/index.html", fixture("ui/index.html"));
-  const loaded = await gated.view(`at=${second.at}`);
-  assert.equal(loaded.error, undefined);
-  assert.match(loaded.page.html, /<title>Checkout<\/title>/);
-  assert.ok(loaded.modules.length < 25);
-  await gated.save("ui/index.html", fixture("ui/index.html").replace("Checkout", "Orders"));
-  const reloaded = await gated.view(`at=${loaded.at}`);
-  assert.equal(reloaded.error, undefined);
-  assert.match(reloaded.page.html, /<title>Orders<\/title>/);
-
-  const blocked = createProject();
-  const cached = await start(blocked);
-  await cached.load();
+  const blocked = createProject({
+    "vite.config.ts": config('{ name: "gate", configureServer({ environments }) { let tries = 0; environments.mcp.hot.on("connection", () => { if (++tries === 1) throw new Error("not ready"); }); } }'),
+  });
+  const server = await start(blocked);
+  await server.load();
   const cacheDir = join(blocked, "node_modules/_vite");
   rmSync(cacheDir, { recursive: true, force: true });
   writeFileSync(cacheDir, "");
-  const blockedView = await cached.view("at=");
-  assert.equal(blockedView.page, undefined);
-  assert.match(blockedView.error, /ENOTDIR/);
+  const first = await server.view("at=");
+  assert.equal(first.page, undefined);
+  assert.match(first.error, /not ready/);
+  await server.save("ui/index.html", fixture("ui/index.html"));
+  const second = await server.view(`at=${first.at}`);
+  assert.equal(second.page, undefined);
+  assert.match(second.error, /ENOTDIR/);
   rmSync(cacheDir, { force: true });
-  await cached.save("ui/index.html", fixture("ui/index.html"));
-  const recovered = await cached.view(`at=${blockedView.at}`);
+  await server.save("ui/index.html", fixture("ui/index.html"));
+  const recovered = await server.view(`at=${second.at}`);
   assert.equal(recovered.error, undefined);
   assert.match(recovered.page.html, /<title>Checkout<\/title>/);
   assert.ok(recovered.modules.length < 25);

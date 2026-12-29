@@ -4,6 +4,7 @@
 // The platform writes the source and then names what changed on the control socket, HOLON_PAGE_SOCKET. There it also asks
 // for what the app's MCP Apps view reads from ui://page?<query> through its host.
 import { globSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createServer as createControl } from "node:http";
 import { basename, join, posix, resolve } from "node:path";
 import { json } from "node:stream/consumers";
 import { gzip } from "node:zlib";
@@ -31,11 +32,7 @@ ${inlineScript(readFileSync(join(import.meta.dirname, "view.keeper.js"), "utf8")
 `);
 renameSync(staged, "dist/mcp/index.html");
 
-const [{ createServer: createControl }, { createServer }, { view }] = await Promise.all([
-  import("node:http"),
-  import("vite"),
-  import("./view.js"),
-]);
+const [{ createServer }, { view }] = await Promise.all([import("vite"), import("./view.js")]);
 
 // Vite sends its modules in one piece and uncompressed, and a pre-bundled dependency can be a megabyte of text.
 const compress: Connect.NextHandleFunction = (request, response, next) => {
