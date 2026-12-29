@@ -117,7 +117,7 @@ test("an agent is offered what the app lists for a client without files, and no 
   await until("get_order", "second");
   assert.deepEqual([...registered.keys()].sort(), ["get_order", "second"]);
   const [{ params }] = sent.filter(({ method }) => method === "tools/list");
-  assert.deepEqual(params._meta["io.modelcontextprotocol/clientCapabilities"], { elicitation: { form: {} } });
+  assert.deepEqual(params._meta["io.modelcontextprotocol/clientCapabilities"], { elicitation: { form: {} }, extensions: { "io.modelcontextprotocol/tasks": {} } });
 });
 
 test("an agent's call to an app tool returns its output, fails as the tool did, and stops when cancelled", async t => {

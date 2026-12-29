@@ -33,7 +33,7 @@
  * | --- | --- | --- |
  * | Call a function, read a resource | Yes | Yes |
  * | Start a task, watch, subscribe, list tools, upload a `Blob` | Yes | No |
- * | Call a task and wait for it | To its end | As long as the host waits, and one that doesn't know tasks returns the job at once |
+ * | Call a task and wait for it | To its end | As long as the host waits. One that doesn't know tasks returns the job at once, so call a task that has a `result` with `tools.call` |
  * | Who asks the person before a function with `confirm` runs | The page | The host |
  * | Whose agent gets the page's own `tools` | The browser's, through WebMCP | The host's |
  *
@@ -167,11 +167,12 @@ function hints(annotations?: ToolAnnotations): ModelContextTool["annotations"] {
   return { readOnlyHint, consequentialHint: !readOnlyHint && annotations?.destructiveHint !== false, untrustedContentHint: annotations?.openWorldHint !== false };
 }
 
-// The app's tools as its server lists them for a client that shows forms, as the one that calls them does, and that takes no
-// files, because an agent writes arguments as tokens: the server leaves out optional file arguments and the tools that need one.
+// The app's tools as its server lists them for a client that shows forms and knows tasks, as the one that calls them does, and
+// that takes no files, because an agent writes arguments as tokens: the server leaves out optional file arguments and the
+// tools that need one.
 // https://github.com/modelcontextprotocol/experimental-ext-file-uploads/blob/main/specification/draft/file-uploads.md
 async function agentTools(identity: Identity, { endpoint, authProvider, fetch }: EndpointBinding, signal: AbortSignal): Promise<Tool[]> {
-  const client = new Client(identity, { capabilities: { elicitation: { form: {} } }, versionNegotiation: { mode: "auto" } });
+  const client = new Client(identity, { capabilities: { elicitation: { form: {} }, extensions: { "io.modelcontextprotocol/tasks": {} } }, versionNegotiation: { mode: "auto" } });
   try {
     await client.connect(new StreamableHTTPClientTransport(new URL(endpoint), { authProvider, fetch, requestInit: { credentials: "include", redirect: "error" } }), { signal });
     return (await client.listTools(undefined, { signal })).tools;
