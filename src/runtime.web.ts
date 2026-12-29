@@ -33,7 +33,7 @@
  * | --- | --- | --- |
  * | Call a function, read a resource | Yes | Yes |
  * | Start a task, watch, subscribe, list tools, upload a `Blob` | Yes | No |
- * | Call a task and wait for it | To its end | As long as the host waits, and at most 45 seconds in one that doesn't know tasks |
+ * | Call a task and wait for it | To its end | As long as the host waits, and one that doesn't know tasks returns the job at once |
  * | Who asks the person before a function with `confirm` runs | The page | The host |
  * | Whose agent gets the page's own `tools` | The browser's, through WebMCP | The host's |
  *
@@ -44,7 +44,7 @@
  * [`ToolCallError`](https://holonlabs.ai/docs/reference/typescript/runtime#ToolCallError),
  * [`AppClient`](https://holonlabs.ai/docs/reference/typescript/runtime#AppClient),
  * [`Task`](https://holonlabs.ai/docs/reference/typescript/holon-sh#Task),
- * [`TaskState`](https://holonlabs.ai/docs/reference/typescript/holon-sh#TaskState),
+ * [`TaskProgress`](https://holonlabs.ai/docs/reference/typescript/runtime#TaskProgress),
  * [`Event`](https://holonlabs.ai/docs/reference/typescript/runtime#Event) and
  * [the others](https://holonlabs.ai/docs/reference/typescript/runtime).
  *
@@ -58,7 +58,7 @@ import { bindApps, ToolCallError, type AppClient, type ElicitHandler, type Endpo
 import { validate, type AnyPageTool, type Runtime } from "./page.js";
 
 export { bindApps, ToolCallError } from "holon-sh/runtime";
-export type { AppClient, AuthProvider, CallMetadata, CallOptions, Contract, ElicitHandler, EndpointBinding, Event, EventSource, EventSubscribeOptions, Identity, Returned, Server, Task, TaskState, ToolCallOptions, ToolResult, Tools, Untyped } from "holon-sh/runtime";
+export type { AppClient, AuthProvider, CallMetadata, CallOptions, Contract, ElicitHandler, EndpointBinding, Event, EventSource, EventSubscribeOptions, Identity, Returned, Server, Task, TaskProgress, ToolCallOptions, ToolResult, Tools, Untyped } from "holon-sh/runtime";
 export type { Connect, ConnectOptions, HostCallOptions, HostClient, Opened, Page, PageTool } from "./page.js";
 type ModelContextTool = WebMCP.ModelContextTool;
 
@@ -167,11 +167,11 @@ function hints(annotations?: ToolAnnotations): ModelContextTool["annotations"] {
   return { readOnlyHint, consequentialHint: !readOnlyHint && annotations?.destructiveHint !== false, untrustedContentHint: annotations?.openWorldHint !== false };
 }
 
-// The app's tools as its server lists them for a client that takes no files, because an agent writes arguments as
-// tokens: the server leaves out optional file arguments and the tools that need one.
+// The app's tools as its server lists them for a client that shows forms, as the one that calls them does, and that takes no
+// files, because an agent writes arguments as tokens: the server leaves out optional file arguments and the tools that need one.
 // https://github.com/modelcontextprotocol/experimental-ext-file-uploads/blob/main/specification/draft/file-uploads.md
 async function agentTools(identity: Identity, { endpoint, authProvider, fetch }: EndpointBinding, signal: AbortSignal): Promise<Tool[]> {
-  const client = new Client(identity, { versionNegotiation: { mode: "auto" } });
+  const client = new Client(identity, { capabilities: { elicitation: { form: {} } }, versionNegotiation: { mode: "auto" } });
   try {
     await client.connect(new StreamableHTTPClientTransport(new URL(endpoint), { authProvider, fetch, requestInit: { credentials: "include", redirect: "error" } }), { signal });
     return (await client.listTools(undefined, { signal })).tools;
