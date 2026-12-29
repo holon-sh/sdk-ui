@@ -14,7 +14,6 @@ import { inlineScript } from "./view.protocol.js";
 const { HOST: host, PORT: port, HOLON_PAGE_BASE: base, HOLON_PAGE_SOCKET: socket } = process.env;
 if (!host || !port || !base || !socket) throw new Error("holon-ui-dev needs the HOST, PORT, HOLON_PAGE_BASE and HOLON_PAGE_SOCKET that a platform sets; to serve the page yourself, run vite");
 
-// The app reads its view from here, and may do so once when it starts, so it has to be there first.
 mkdirSync("dist/mcp", { recursive: true });
 const staged = `dist/mcp/.index.html.${process.pid}`;
 writeFileSync(staged, `<!doctype html>
