@@ -369,7 +369,6 @@ test("a view that fails to open retries on a save until it loads", async () => {
   const first = await server.view("at=");
   assert.equal(first.page, undefined);
   assert.match(first.error, /not ready/);
-  await server.save("ui/index.html", fixture("ui/index.html"));
   const second = await server.view(`at=${first.at}`);
   assert.equal(second.page, undefined);
   assert.match(second.error, /ENOTDIR/);

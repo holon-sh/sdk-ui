@@ -55,6 +55,7 @@ export class ViewEnvironment extends DevEnvironment {
   // The files that make the document.
   readonly #sources = new Set<string>();
   #server: ViteDevServer | undefined;
+  #opened = false;
   #listened = false;
   #work: Promise<void> | undefined;
   #revision = 0;
@@ -89,7 +90,10 @@ export class ViewEnvironment extends DevEnvironment {
 
   /** What changed since the update that a view names, once there is something. */
   async view(at: string): Promise<ViewUpdate> {
-    if (this.#server) this.#work ??= this.#refresh();
+    if (this.#server && (!this.#opened || (!this.#listened && !this.#work))) {
+      this.#opened = true;
+      this.#schedule();
+    }
     const [boot, revision] = at.split(".");
     const seen = boot === this.#boot ? Number(revision) : 0;
     if (seen >= this.#revision) await once(changes, "change", { signal: AbortSignal.timeout(longestWait) }).catch(() => {});
@@ -112,13 +116,17 @@ export class ViewEnvironment extends DevEnvironment {
   }
 
   #take(payload: HotPayload) {
-    if (this.#work) this.#pending.push(payload);
+    if (this.#opened) this.#pending.push(payload);
     this.#schedule();
   }
 
   // Refreshes once more after the refresh that runs, if a view ever asked for the page.
   #schedule() {
-    this.#work = this.#work?.then(() => this.#refresh());
+    if (!this.#opened) return;
+    const next = (this.#work ?? Promise.resolve()).then(() => this.#refresh()).finally(() => {
+      if (this.#work === next) this.#work = undefined;
+    });
+    this.#work = next;
   }
 
   // Makes a revision of what the source is now. One that does not load keeps the page and what Vite said until one does.
