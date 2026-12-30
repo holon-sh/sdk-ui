@@ -414,3 +414,33 @@ test("what a page sends on import.meta.hot reaches Vite's plugins, and gets a vi
   });
   assert.doesNotMatch(JSON.stringify(all), /secret/);
 });
+
+test("holon dev serves and watches a custom input entry and still denies server source files", async () => {
+  const project = createProject({
+    "server.py": "token = 'secret'",
+    "pages/sub/app.html": '<!doctype html><title>Custom</title><script type="module" src="./app.js"></script>',
+    "pages/sub/app.js": 'import { connect } from "holon-ui/runtime";\nconsole.log(typeof connect);\n',
+    "vite.config.ts": 'import { holon } from "holon-ui/vite";\nexport default { plugins: [holon({ input: "pages/sub/app.html" })] };\n',
+  });
+  rmSync(join(project, "ui/index.html"));
+  const server = await start(project);
+
+  const first = await server.view("at=");
+  assert.equal(first.error, undefined);
+  assert.match(first.page.html, /<title>Custom<\/title>/);
+  assert.ok(first.page.entries.includes("/app.js"));
+  assert.ok(first.modules.some(({ code }) => code.includes("ui/initialize")));
+
+  await server.save("pages/sub/app.html", '<!doctype html><title>Updated</title><script type="module" src="./app.js"></script>');
+  const updated = await server.view(`at=${first.at}`);
+  assert.match(updated.page.html, /<title>Updated<\/title>/);
+
+  for (const [path, status] of [
+    ["/shop/server.py", 404],
+    [`/shop/@fs${project}/server.py`, 403],
+  ]) {
+    const response = await server.get(path, { accept: "text/html" });
+    assert.equal(response.status, status, path);
+    assert.doesNotMatch(await response.text(), /secret/, path);
+  }
+});

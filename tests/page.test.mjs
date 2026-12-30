@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import domino from "@mixmark-io/domino";
@@ -160,14 +160,53 @@ test("holon({ input, outDir }) builds from another directory and still writes di
   assert.ok(read("dist/mcp/index.html").includes("ui/initialize"));
 });
 
-test("holon({ input: 'index.html', mcp: false }) builds from the project root", () => {
-  const { project, read } = build({
-    "vite.config.ts": 'import { defineConfig } from "vite";\nimport { holon } from "holon-ui/vite";\nexport default defineConfig({ plugins: [holon({ input: "index.html", mcp: false })] });\n',
-    "index.html": '<!doctype html><html><head><title>Root</title></head><body><script type="module" src="./root.js"></script></body></html>',
-    "root.js": 'console.log("root");\n',
+test("holon({ input, outDir }) builds nested entries under an explicit root with inlined script and CSS, and resolves metadata for absolute roots", () => {
+  const nested = build({
+    "vite.config.ts": 'import { defineConfig } from "vite";\nimport { holon } from "holon-ui/vite";\nexport default defineConfig({ root: "ui", plugins: [holon({ input: "ui/sub/app.html" })] });\n',
+    "ui/sub/app.html": '<!doctype html><html><head><title>Nested</title><link rel="stylesheet" href="./app.css" /></head><body><script type="module" src="./app.js"></script></body></html>',
+    "ui/sub/app.css": "body { --nested-marker: 42; }\n",
+    "ui/sub/app.js": 'import { connect } from "holon-ui/runtime";\nconsole.log(typeof connect);\n',
     "server.json": JSON.stringify({ name: "example.com/checkout", description: "Orders and totals", version: "1.2.0" }),
   });
-  assert.ok(read("dist/web/index.html").includes("application/ld+json"));
-  assert.equal(read("dist/web/index.md"), "# Root\n\nOrders and totals\n");
-  assert.equal(existsSync(join(project, "dist/mcp")), false);
+  assert.ok(nested.read("dist/web/sub/app.html").includes("application/ld+json"));
+  assert.deepEqual(readdirSync(join(nested.project, "dist/mcp")), ["index.html"]);
+  const view = nested.read("dist/mcp/index.html");
+  assert.ok(view.includes("ui/initialize"));
+  assert.ok(view.includes("<style>body{--nested-marker:42}"));
+
+  const absolute = build({
+    "vite.config.ts": 'import { resolve } from "node:path";\nimport { defineConfig } from "vite";\nimport { holon } from "holon-ui/vite";\nexport default defineConfig({ root: resolve("pages/sub"), plugins: [holon({ input: "pages/sub/app.html", mcp: false })] });\n',
+    "pages/sub/app.html": '<!doctype html><html><head><title>Abs</title></head><body><script type="module" src="./app.js"></script></body></html>',
+    "pages/sub/app.js": 'console.log("abs");\n',
+    "server.json": JSON.stringify({ name: "example.com/checkout", description: "Orders and totals", version: "1.2.0" }),
+  });
+  assert.ok(absolute.read("dist/web/app.html").includes("application/ld+json"));
+});
+
+test("holon refuses unsafe outDir and project-root inputs before cleaning any files", () => {
+  for (const [label, config] of [
+    ["project root outDir", 'holon({ outDir: ".", mcp: false })'],
+    ["page root outDir", 'holon({ outDir: "ui", mcp: false })'],
+    ["project root input", 'holon({ input: "index.html", mcp: false })'],
+    ["empty root", 'holon({ mcp: false })'],
+  ]) {
+    const project = createProject({
+      "index.html": "<title>Root</title>",
+      "vite.config.ts": `import { defineConfig } from "vite";\nimport { holon } from "holon-ui/vite";\nexport default defineConfig({ ${label === "empty root" ? 'root: "", ' : ""}plugins: [${config}] });\n`,
+    });
+    const { status, stderr } = spawnSync(process.execPath, ["node_modules/vite/bin/vite.js", "build"], { cwd: project, encoding: "utf8" });
+    assert.notEqual(status, 0, label);
+    assert.match(stderr, /holon-ui\/vite/, label);
+    assert.ok(existsSync(join(project, "package.json")), `${label} must not delete project files`);
+    assert.ok(existsSync(join(project, "ui/index.html")), `${label} must not delete page sources`);
+  }
+
+  const symlinked = createProject({
+    "vite.config.ts": 'import { defineConfig } from "vite";\nimport { holon } from "holon-ui/vite";\nexport default defineConfig({ plugins: [holon({ outDir: "out-link", mcp: false })] });\n',
+  });
+  symlinkSync(symlinked, join(symlinked, "out-link"));
+  const { status, stderr } = spawnSync(process.execPath, ["node_modules/vite/bin/vite.js", "build"], { cwd: symlinked, encoding: "utf8" });
+  assert.notEqual(status, 0);
+  assert.match(stderr, /refuses outDir/);
+  assert.ok(existsSync(join(symlinked, "package.json")));
 });

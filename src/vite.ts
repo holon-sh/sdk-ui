@@ -3,21 +3,22 @@
  *
  * @module holon-ui/vite
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
 import { defaultClientConditions, type Plugin } from "vite";
 
 /** Options for {@link holon}. Paths are relative to the project directory. */
 export interface HolonOptions {
   /**
-   * The page's HTML entry file. Its directory becomes Vite's `root` unless Vite's config sets one.
+   * The page's HTML entry file, inside a subdirectory of the project. Its directory becomes Vite's `root` unless Vite's
+   * config sets one.
    *
    * @defaultValue `"ui/index.html"`
    */
   input?: string;
   /**
-   * Where the web page is written.
+   * Where the web page is written. Must not equal or contain the project directory, Vite's `root`, or `input`.
    *
    * @defaultValue `"dist/web"`
    */
@@ -28,6 +29,18 @@ export interface HolonOptions {
    * @defaultValue `true`
    */
   mcp?: boolean;
+}
+
+function real(target: string): string {
+  const abs = resolve(target);
+  if (existsSync(abs)) return realpathSync(abs);
+  const parent = dirname(abs);
+  return parent === abs ? abs : join(real(parent), basename(abs));
+}
+
+function contains(outer: string, inner: string): boolean {
+  const rel = relative(outer, inner);
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
 /** The members of a server.json (https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json) that describe the app to a reader of its page. */
@@ -78,7 +91,7 @@ export function holon(options: HolonOptions = {}): Plugin[] {
   let declaration = "";
   let generated = "";
   let publicDir = "";
-  let root = "";
+  let projectDir = "";
   let entry = "index.html";
   const readServer = async (): Promise<ServerDetail | undefined> =>
     existsSync(declaration) ? JSON.parse(readFileSync(declaration, "utf8")) : existsSync(generated) ? (await import(`data:text/javascript;base64,${readFileSync(generated, "base64")}`)).default : undefined;
@@ -86,7 +99,7 @@ export function holon(options: HolonOptions = {}): Plugin[] {
   return [{
     name: "holon:linked-data",
     configResolved(config) {
-      const project = root && !isAbsolute(root) ? resolve(config.root, relative(root, ".")) : dirname(config.root);
+      const project = projectDir || dirname(config.root);
       declaration = join(project, "server.json");
       generated = join(project, "generated/holon-ui/server.mjs");
       publicDir = config.publicDir;
@@ -165,16 +178,40 @@ export function holon(options: HolonOptions = {}): Plugin[] {
     name: "holon",
     // A built page names its files relatively, so it works at any path. A development server needs the path it serves at.
     config: (userConfig, { command }) => {
-      root = userConfig.root ?? dirname(input);
-      entry = options.input === undefined ? "index.html" : relative(root, input).replaceAll("\\", "/");
-      const webOutDir = isAbsolute(outDir) ? outDir : relative(root, outDir);
-      const customInput = entry === "index.html" ? undefined : resolve(root, entry);
+      projectDir = resolve(process.cwd());
+      const resolvedRoot = userConfig.root !== undefined ? resolve(projectDir, userConfig.root) : dirname(resolve(projectDir, input));
+      const resolvedInput = options.input !== undefined ? resolve(projectDir, options.input) : join(resolvedRoot, "index.html");
+      const realProject = real(projectDir);
+      const realRoot = real(resolvedRoot);
+      const rootRel = relative(realProject, realRoot);
+      if (rootRel === "" || rootRel.startsWith("..") || isAbsolute(rootRel)) {
+        throw new Error(`holon-ui/vite requires the page root to be a subdirectory of the project, not "${userConfig.root ?? input}"`);
+      }
+      const realInput = real(resolvedInput);
+      const inputRel = relative(realRoot, realInput).replaceAll("\\", "/");
+      if (inputRel === "" || inputRel.startsWith("..") || isAbsolute(inputRel)) {
+        throw new Error(`holon-ui/vite requires input "${input}" to be inside the page root`);
+      }
+      entry = inputRel;
+      const resolvedOutDir = userConfig.build?.outDir !== undefined ? resolve(resolvedRoot, userConfig.build.outDir) : resolve(projectDir, outDir);
+      const realOutDir = real(resolvedOutDir);
+      if (contains(realOutDir, realProject) || contains(realOutDir, realRoot) || contains(realOutDir, realInput)) {
+        throw new Error(`holon-ui/vite refuses outDir "${userConfig.build?.outDir ?? outDir}" because emptying it would delete project or page sources`);
+      }
+      const mcpOutDir = resolve(projectDir, "dist/mcp");
+      if (mcp) {
+        const realMcpOutDir = real(mcpOutDir);
+        if (contains(realMcpOutDir, realProject) || contains(realMcpOutDir, realRoot) || contains(realMcpOutDir, realInput)) {
+          throw new Error('holon-ui/vite refuses MCP output "dist/mcp" because emptying it would delete project or page sources');
+        }
+      }
+      const customInput = entry === "index.html" ? undefined : join(resolvedRoot, entry);
       return {
-        root,
+        root: relative(projectDir, resolvedRoot),
         ...(command === "build" && { base: "./" }),
         ...(mcp && { builder: {} }),
         build: {
-          outDir: webOutDir,
+          outDir: relative(resolvedRoot, resolvedOutDir),
           emptyOutDir: true,
           ...(customInput && { rolldownOptions: { input: customInput } }),
         },
@@ -184,7 +221,7 @@ export function holon(options: HolonOptions = {}): Plugin[] {
               consumer: "client",
               resolve: { conditions: ["mcp-app", ...defaultClientConditions] },
               build: {
-                outDir: relative(root, "dist/mcp"),
+                outDir: relative(resolvedRoot, mcpOutDir),
                 copyPublicDir: false,
                 assetsInlineLimit: () => true,
                 rolldownOptions: {
@@ -204,8 +241,11 @@ export function holon(options: HolonOptions = {}): Plugin[] {
         handler(_, bundle) {
           const { [entry]: page, ...files } = bundle;
           if (page?.type !== "asset" || typeof page.source !== "string") return this.error(`holon-ui/vite builds the view from ${input}`);
+          const entryDir = posix.dirname(entry);
           for (const [name, file] of Object.entries(files)) {
-            const url = page.source.indexOf(`"./${name}"`);
+            const rel = posix.relative(entryDir, name);
+            const href = rel.startsWith(".") ? rel : `./${rel}`;
+            const url = page.source.indexOf(`"${href}"`);
             const inlined = file.type === "chunk"
               ? `<script type="module">${file.code.replaceAll("<!--", "\\x3C!--")}`
               : typeof file.source === "string" ? `<style>${file.source.replaceAll("</", "<\\/")}</style>` : undefined;

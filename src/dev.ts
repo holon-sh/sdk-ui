@@ -84,7 +84,7 @@ const platform: Plugin = {
       open: false,
       // By default Vite serves every file of the project, such as the app's own server. It still serves what the page imports.
       // https://vite.dev/config/server-options#server-fs-allow
-      fs: { ...config.server?.fs, strict: true, allow: [".", "../generated", "../node_modules"] },
+      fs: { ...config.server?.fs, strict: true, allow: [".", resolve("generated"), resolve("node_modules")] },
     };
   },
   configureServer({ middlewares }) {

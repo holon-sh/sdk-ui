@@ -2,9 +2,9 @@
 // environment that has the modules of the built view.
 import { randomUUID } from "node:crypto";
 import { EventEmitter, once } from "node:events";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { build, createServerHotChannel, DevEnvironment, isCSSRequest, type HotPayload, type Plugin, type ResolvedConfig, type Rolldown, type ViteDevServer } from "vite";
 import { inlineScript, moduleUrl, type ViewModule, type ViewPage, type ViewUpdate } from "./view.protocol.js";
@@ -43,10 +43,18 @@ const longestWait = 20_000;
 // A view that missed more of Vite's updates than this starts over.
 const mostPayloads = 100;
 
+function htmlEntry(config: ResolvedConfig): string {
+  const configured = config.environments.mcp?.build.rolldownOptions.input ?? config.build.rolldownOptions.input;
+  if (typeof configured !== "string") return "index.html";
+  const entry = relative(config.root, configured).replaceAll("\\", "/");
+  return !entry.startsWith("..") && !isAbsolute(entry) ? entry : relative(realpathSync(config.root), realpathSync(configured)).replaceAll("\\", "/");
+}
+
 /** The Vite environment that the view's modules come from. It keeps what each revision of the page changed, and starts anew when Vite restarts. */
 export class ViewEnvironment extends DevEnvironment {
   readonly inlineScripts: string[] = [];
   readonly #boot = randomUUID();
+  readonly #entry: string;
   // The files that make the document.
   readonly #sources = new Set<string>();
   #server: ViteDevServer | undefined;
@@ -70,7 +78,8 @@ export class ViewEnvironment extends DevEnvironment {
       // Vite's own calls would let a view read any file of the project.
       if (payload.type === "custom" && payload.event !== "vite:invoke") channel.api!.innerEmitter.emit(payload.event, payload.data, { send: (reply: HotPayload) => this.#take(reply) });
     };
-    this.#sources.add(`${config.root}/index.html`);
+    this.#entry = htmlEntry(config);
+    this.#sources.add(join(config.root, this.#entry));
   }
 
   /** Hands Vite a message that the page sent on its hot channel. */
@@ -155,16 +164,20 @@ export class ViewEnvironment extends DevEnvironment {
   async #read(): Promise<ViewPage> {
     const { root, base, publicDir } = this.getTopLevelConfig();
     const domino: { createDocument(html: string): Document } = createRequire(import.meta.url)("@mixmark-io/domino");
-    const document = domino.createDocument(await this.#server!.transformIndexHtml("/index.html", readFileSync(join(root, "index.html"), "utf8"), "/index.html"));
+    const entryUrl = `/${this.#entry}`;
+    const document = domino.createDocument(await this.#server!.transformIndexHtml(entryUrl, readFileSync(join(root, this.#entry), "utf8"), entryUrl));
     const styles: string[] = [];
     const scripts: string[] = [];
     this.inlineScripts.length = 0;
     for (const element of document.querySelectorAll('script[type="module"], link[rel="stylesheet"]')) {
       const isScript = element.tagName === "SCRIPT";
       const url = element.getAttribute(isScript ? "src" : "href");
-      if (url !== null && (!url.startsWith(base) || (publicDir && existsSync(join(publicDir, url.slice(base.length).replace(/\?.*/, "")))))) continue;
+      const resolved = url === null ? null : new URL(url, `http://holon.invalid${base}${this.#entry}`);
+      if (resolved && (resolved.origin !== "http://holon.invalid" || !resolved.pathname.startsWith(base))) continue;
+      const full = resolved ? `${resolved.pathname}${resolved.search}` : null;
+      if (full !== null && publicDir && existsSync(join(publicDir, full.slice(base.length).replace(/\?.*/, "")))) continue;
       // Vite's client, whose place the view takes, starts by setting the values that vite.config defines.
-      const entry = url === null ? `/@holon-view/${this.inlineScripts.push(element.textContent!) - 1}.js` : url === `${base}@vite/client` ? "/@vite/env" : moduleUrl(url, base);
+      const entry = full === null ? `/@holon-view/${this.inlineScripts.push(element.textContent!) - 1}.js` : full === `${base}@vite/client` ? "/@vite/env" : moduleUrl(full, base);
       (isScript ? scripts : styles).push(entry);
       element.remove();
     }
