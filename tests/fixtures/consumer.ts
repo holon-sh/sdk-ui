@@ -1,4 +1,4 @@
-import { CallError, type AppClient, type Connect } from "holon-ui/runtime";
+import { CallError, isSignInRequired, type AppClient, type Connect } from "holon-ui/runtime";
 import type { Accept, File, MaxSize } from "holon-ui/files";
 import { z } from "zod";
 
@@ -14,7 +14,7 @@ interface Shop {
 }
 declare const connect: Connect<Shop>;
 
-const { app, view, opened } = await connect({
+const { app, view, opened, signInURL, signOut } = await connect({
   tools: {
     select: { description: "Select", inputSchema: z.object({ ids: z.array(z.string()) }), execute: ({ ids }, { signal }) => ids.length + Number(signal.aborted) },
     // A tool without an input schema leaves the others' inputs inferred.
@@ -53,9 +53,24 @@ if (view) {
   void app.get_order.watch({ orderId: "own" });
   // @ts-expect-error Nor events.
   void app.order_placed;
+  // @ts-expect-error Browser sign-in belongs to a web page, not a host view.
+  void signInURL();
+  // @ts-expect-error Browser sign-out belongs to a web page, not a host view.
+  signOut();
 } else {
   const web: AppClient<Shop> = app;
+  const href: string = signInURL();
+  void signInURL("/next");
+  signOut();
+  void web;
+  void href;
 }
+const needsSignIn: boolean = isSignInRequired(new Error("x"));
+void needsSignIn;
+// @ts-expect-error signInURL is undefined inside a host.
+signInURL();
+// @ts-expect-error signOut is undefined inside a host.
+signOut();
 const call = await opened;
 // @ts-expect-error Until narrowed by its tool, the output is not known.
 call?.output.total;

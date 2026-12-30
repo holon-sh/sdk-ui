@@ -204,6 +204,10 @@ export type Page<S extends Server> =
     readonly view: App;
     /** The call that opened the page. It rejects if the call was cancelled or refused. */
     readonly opened: Promise<Opened<S>>;
+    /** Sign-in belongs to the host inside an MCP Apps host, so `undefined` here. */
+    readonly signInURL: undefined;
+    /** Sign-out belongs to the host inside an MCP Apps host, so `undefined` here. */
+    readonly signOut: undefined;
     /** Takes back the page's `tools`, and disconnects from the host. */
     close(): Promise<void>;
   }
@@ -214,6 +218,13 @@ export type Page<S extends Server> =
     readonly view: undefined;
     /** The call that opened the page inside a host, so `undefined` on a web page. */
     readonly opened: undefined;
+    /**
+     * Same-origin URL that signs the person in to Holon for this app and returns them to `returnTo`,
+     * which defaults to the current path and query string.
+     */
+    signInURL(returnTo?: string): string;
+    /** Ends the person's Holon browser session for this app with a top-level POST to `/.well-known/holon/logout`. */
+    signOut(): void;
     /**
      * Takes back the tools that the page offered to the browser's agent. A call, a watch or a subscription ends with its own
      * `signal`, and a task goes on by itself.
@@ -242,6 +253,16 @@ export interface OwnApp {
   endpoint: string;
 }
 export type Runtime = <S extends Record<string, unknown> = {}, O extends Record<string, unknown> = {}>(app: OwnApp, options?: ConnectOptions<S, O>) => Promise<Page<Untyped>>;
+
+/**
+ * Reports whether an error from calling an app means the person must sign in (HTTP 401), such as when a browser session
+ * has expired.
+ *
+ * @category The connected page
+ */
+export function isSignInRequired(error: unknown): boolean {
+  return error instanceof Error && "status" in error && error.status === 401;
+}
 
 export async function validate<T>(schema: StandardSchemaV1<unknown, T>, value: unknown, label: string): Promise<T> {
   const result = await schema["~standard"].validate(value);

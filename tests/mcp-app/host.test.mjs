@@ -5,7 +5,7 @@ import { App } from "@modelcontextprotocol/ext-apps";
 import { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { CallError, connect } from "holon-ui/runtime";
+import { CallError, connect, isSignInRequired } from "holon-ui/runtime";
 
 const refusal = thrown => thrown instanceof CallError && thrown.message === "No such order." && thrown.data?.code === "not_found";
 
@@ -36,6 +36,10 @@ test("a view introduces itself, calls the app through the host, and disconnects 
     : { content: [], structuredContent: { total: args.id.length } };
   bridge.onreadresource = async ({ uri }) => ({ contents: [{ uri, mimeType: "application/json", text: JSON.stringify({ total: 1 }) }] });
   assert.ok(page.view instanceof App);
+  assert.equal(page.signInURL, undefined);
+  assert.equal(page.signOut, undefined);
+  assert.equal(isSignInRequired(Object.assign(new Error("Unauthorized"), { status: 401 })), true);
+  assert.equal(isSignInRequired(new Error("Other")), false);
   assert.deepEqual(bridge.getAppVersion(), { name: "example.com/checkout", version: "1.2.0" });
   assert.deepEqual(await page.app.get_order({ id: "abc" }), { total: 3 });
   await assert.rejects(page.app.get_order({ id: "missing" }), refusal);

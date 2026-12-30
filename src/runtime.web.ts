@@ -33,6 +33,7 @@
  * | --- | --- | --- |
  * | Call a function, read a resource | Yes | Yes |
  * | Start a task, watch, subscribe, list tools, upload a `Blob` | Yes | No |
+ * | Sign in (`signInURL`) and sign out (`signOut`) | Yes | No |
  * | Call a task and wait for it | To its end | As long as the host waits. One that doesn't know tasks returns the job at once, so call a task that has a `result` with `tools.call` |
  * | Who asks the person before a function with `confirm` runs | The page | The host |
  * | Whose agent gets the page's own `tools` | The browser's, through WebMCP | The host's |
@@ -58,6 +59,7 @@ import { bindApps, CallError, type AppClient, type ElicitHandler, type EndpointB
 import { validate, type AnyPageTool, type Runtime } from "./page.js";
 
 export { bindApps, CallError } from "holon-sh/runtime";
+export { isSignInRequired } from "./page.js";
 export type { AppClient, AuthProvider, CallMetadata, CallOptions, Contract, ElicitHandler, EndpointBinding, Event, EventSource, EventSubscribeOptions, Identity, Returned, Server, Task, TaskProgress, ToolCallOptions, ToolResult, Tools, Untyped } from "holon-sh/runtime";
 export type { Connect, ConnectOptions, HostCallOptions, HostClient, HostFunction, Opened, Page, PageTool } from "./page.js";
 type ModelContextTool = WebMCP.ModelContextTool;
@@ -100,7 +102,24 @@ export const connect: Runtime = async ({ identity, own, contract, endpoint }, { 
       error => signal.aborted || console.warn(`Could not list the tools of ${own} for WebMCP:`, error),
     );
   }
-  return Object.freeze({ app: asking(client), view: undefined, opened: undefined, close: async () => lifetime.abort() });
+  const resource = binding.endpoint.href;
+  const signInURL = (returnTo = `${location.pathname ?? ""}${location.search ?? ""}`) => {
+    const query = new URLSearchParams(returnTo ? { resource, returnTo } : { resource });
+    return `/.well-known/holon/login?${query}`;
+  };
+  const signOut = () => {
+    const form = document.createElement("form");
+    form.method = "post";
+    form.action = "/.well-known/holon/logout";
+    const input = document.createElement("input");
+    input.type = "hidden";
+    input.name = "resource";
+    input.value = resource;
+    form.appendChild(input);
+    document.body.appendChild(form);
+    form.submit();
+  };
+  return Object.freeze({ app: asking(client), view: undefined, opened: undefined, signInURL, signOut, close: async () => lifetime.abort() });
 };
 
 const dialog: ElicitHandler = params => {

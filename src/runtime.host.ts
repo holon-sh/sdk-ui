@@ -8,6 +8,7 @@ import { bindApps, type ToolSession, type Untyped } from "holon-sh/runtime";
 import { validate, type AnyPageTool, type Opened, type Runtime } from "./page.js";
 
 export { bindApps, CallError } from "holon-sh/runtime";
+export { isSignInRequired } from "./page.js";
 
 // An App that stops reporting its size when it closes. ext-apps (2.2.0) goes on watching the document, and each new
 // size is a notification the closed transport rejects, with nobody to catch it. Its observer stops without cancelling
@@ -75,5 +76,5 @@ export const connect: Runtime = async ({ identity, own, contract }, { tools = {}
   // A page that never reads opened must not see an unhandled rejection.
   opened.catch(() => {});
   // Closing the view removes its tools from the host.
-  return Object.freeze({ app: bind(session), view, opened, close: () => view.close() });
+  return Object.freeze({ app: bind(session), view, opened, signInURL: undefined, signOut: undefined, close: () => view.close() });
 };
