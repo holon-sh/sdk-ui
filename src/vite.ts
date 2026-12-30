@@ -8,7 +8,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { defaultClientConditions, type Plugin } from "vite";
 
-/** The members of a server.json (https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json) that describe the app to a reader of its page. */
+/** What the app's code declares that describes the app to a reader of its page. */
 interface ServerDetail {
   name: string;
   title?: string;
@@ -39,11 +39,10 @@ const player = `<!doctype html>
  * scripts, styles and images inside, because a host loads nothing beside it. The build fails if something can't go inside,
  * and warns about files of the public folder that the view names, which it won't have.
  *
- * The plugin also tells search engines and agents about the app, from the `server.json` beside `ui` or else from what its
- * code declares:
+ * The plugin also tells search engines and agents about the app, from what its code declares:
  *
  * - Both pages describe the app in [JSON-LD](https://schema.org/WebApplication), unless `index.html` does.
- * - The web page gets the tags of a link preview when `server.json` has a `websiteUrl` and the public folder an `og.png`.
+ * - The web page gets the tags of a link preview when the app has a `websiteUrl` and the public folder an `og.png`.
  *   With an `og.mp4` too, the preview plays it. Tags that `index.html` has are kept.
  * - The web page's text is in `index.md` too, for readers of Markdown, unless the public folder has that file.
  *
@@ -51,21 +50,19 @@ const player = `<!doctype html>
  * view that is open in a host updates too. It gets each change through the host, so it needs no network access.
  */
 export function holon(): Plugin[] {
-  let declaration = "";
   let generated = "";
   let publicDir = "";
   const readServer = async (): Promise<ServerDetail | undefined> =>
-    existsSync(declaration) ? JSON.parse(readFileSync(declaration, "utf8")) : existsSync(generated) ? (await import(`data:text/javascript;base64,${readFileSync(generated, "base64")}`)).default : undefined;
+    existsSync(generated) ? (await import(`data:text/javascript;base64,${readFileSync(generated, "base64")}`)).default : undefined;
   const isPublic = (name: string) => publicDir !== "" && existsSync(join(publicDir, name));
   return [{
     name: "holon:linked-data",
     configResolved(config) {
-      declaration = join(dirname(config.root), "server.json");
       generated = join(dirname(config.root), "generated/holon-ui/server.mjs");
       publicDir = config.publicDir;
     },
     // Puts in each page a JSON-LD data block (https://www.w3.org/TR/json-ld11/#embedding-json-ld-in-html-documents)
-    // mapping server.json to a schema.org WebApplication (https://schema.org/WebApplication), unless the page has one.
+    // mapping the app to a schema.org WebApplication (https://schema.org/WebApplication), unless the page has one.
     // Escaping "<" keeps the text free of "<!--" and "</script" (https://html.spec.whatwg.org/multipage/scripting.html#restrictions-for-contents-of-script-elements).
     async transformIndexHtml(html) {
       const server = await readServer();
