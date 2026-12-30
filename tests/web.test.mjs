@@ -5,7 +5,9 @@ import { once } from "node:events";
 import { acceptedContent, createMcpHandler, fromJsonSchema, inputRequired, McpServer } from "@modelcontextprotocol/server";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { z } from "zod";
-import { CallError, connect } from "holon-ui/runtime";
+import { downloads as shDownloads } from "holon-sh/runtime";
+import { CallError, connect, downloads as runtimeDownloads } from "holon-ui/runtime";
+import { downloads } from "holon-ui/files";
 
 const identity = { name: "example.com/checkout", version: "1" };
 const order = { input: z.strictObject({ id: z.string() }), output: z.object({ total: z.number() }) };
@@ -71,6 +73,7 @@ test("a web page has no view or opening call, and binds its app at a relative or
   const here = await connect({ web: { endpoint: "/mcp", fetch: customFetch } });
   assert.equal(here.view, undefined);
   assert.equal(here.opened, undefined);
+  assert.deepEqual([downloads, runtimeDownloads], [shDownloads, shDownloads]);
   assert.deepEqual(await here.app.get_order({ id: "abc" }), { total: 3 });
   assert.notEqual(customFetch.mock.callCount(), 0);
   const { origin } = globalThis.location;

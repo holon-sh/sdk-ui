@@ -42,6 +42,7 @@
  *
  * `holon-ui/runtime` also exports these from `holon-sh/runtime`, where their pages are:
  * [`CallError`](https://holonlabs.ai/docs/reference/typescript/holon-sh#CallError),
+ * [`downloads`](https://holonlabs.ai/docs/reference/typescript/runtime#downloads),
  * [`AppClient`](https://holonlabs.ai/docs/reference/typescript/runtime#AppClient),
  * [`Task`](https://holonlabs.ai/docs/reference/typescript/runtime#Task),
  * [`TaskProgress`](https://holonlabs.ai/docs/reference/typescript/runtime#TaskProgress),
@@ -57,7 +58,7 @@ import { Client, getDisplayName, StreamableHTTPClientTransport, type Tool, type 
 import { bindApps, CallError, type AppClient, type ElicitHandler, type EndpointBinding, type Identity, type ToolCallOptions, type Untyped } from "holon-sh/runtime";
 import { validate, type AnyPageTool, type Runtime } from "./page.js";
 
-export { bindApps, CallError } from "holon-sh/runtime";
+export { bindApps, CallError, downloads } from "holon-sh/runtime";
 export type { AppClient, AuthProvider, CallMetadata, CallOptions, Contract, ElicitHandler, EndpointBinding, Event, EventSource, EventSubscribeOptions, Identity, Returned, Server, Task, TaskProgress, ToolCallOptions, ToolResult, Tools, Untyped } from "holon-sh/runtime";
 export type { Connect, ConnectOptions, HostCallOptions, HostClient, HostFunction, Opened, Page, PageTool } from "./page.js";
 type ModelContextTool = WebMCP.ModelContextTool;

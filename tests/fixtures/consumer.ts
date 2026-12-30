@@ -1,5 +1,5 @@
-import { CallError, type AppClient, type Connect } from "holon-ui/runtime";
-import type { Accept, File, MaxSize } from "holon-ui/files";
+import { CallError, downloads as runtimeDownloads, type AppClient, type Connect } from "holon-ui/runtime";
+import { downloads, type Accept, type File, type MaxSize } from "holon-ui/files";
 import { z } from "zod";
 
 interface Shop {
@@ -24,7 +24,9 @@ const { app, view, opened } = await connect({
   },
 });
 (await app.get_order({ orderId: "own" })).total.toFixed();
-(await app.export_pdf({ orderId: "own" })).content[0].type.trim();
+const exported = await app.export_pdf({ orderId: "own" });
+exported.content[0].type.trim();
+const _downloads: [File[], File[]] = [downloads(exported), runtimeDownloads(exported)];
 (await app.resources["orders://summary"].read()).total.toFixed();
 const listed = await app.tools.call({ name: "tasks", arguments: { list: "inbox" } });
 if (listed.resultType === "complete" && !listed.isError) listed.structuredContent.open.toFixed();
