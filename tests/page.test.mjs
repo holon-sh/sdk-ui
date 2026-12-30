@@ -122,3 +122,52 @@ test("vite build fails when the view would need a file beside it", () => {
   const files = { "ui/worker.js": "", "ui/main.js": `${fixture("ui/main.js")}new Worker(new URL("./worker.js", import.meta.url));\n` };
   assert.throws(() => build(files), /cannot inline assets\/worker/);
 });
+
+test("holon({ mcp: false }) builds only the web page, with JSON-LD and index.md", () => {
+  const { project, read } = build({
+    "vite.config.ts": fixture("vite.config.ts").replace("holon()", "holon({ mcp: false })"),
+    "server.json": JSON.stringify({ name: "example.com/checkout", description: "Orders and totals", version: "1.2.0" }),
+  });
+  assert.ok(read("dist/web/index.html").includes("application/ld+json"));
+  assert.equal(read("dist/web/index.md"), "# Checkout\n\nOrders and totals\n");
+  assert.equal(existsSync(join(project, "dist/mcp")), false);
+});
+
+test("holon({ input, outDir, mcp: false }) builds a custom HTML entry into a custom web directory", () => {
+  const { project, read } = build({
+    "vite.config.ts": 'import { defineConfig } from "vite";\nimport { holon } from "holon-ui/vite";\nexport default defineConfig({ plugins: [holon({ input: "ui/follow-up.html", outDir: "dist/followup-web", mcp: false })] });\n',
+    "ui/follow-up.html": '<!doctype html><html><head><title>Follow-up</title></head><body><output id="out"></output><script type="module" src="./follow-up.js"></script></body></html>',
+    "ui/follow-up.js": 'document.querySelector("#out").textContent = "ready";\n',
+    "server.json": JSON.stringify({ name: "example.com/checkout", description: "Orders and totals", version: "1.2.0" }),
+  });
+  const html = read("dist/followup-web/follow-up.html");
+  assert.ok(html.includes(' src="./assets/'));
+  assert.ok(html.includes("application/ld+json"));
+  assert.equal(existsSync(join(project, "dist/followup-web/index.md")), false);
+  assert.equal(existsSync(join(project, "dist/web")), false);
+  assert.equal(existsSync(join(project, "dist/mcp")), false);
+});
+
+test("holon({ input, outDir }) builds from another directory and still writes dist/mcp/index.html", () => {
+  const { project, read } = build({
+    "vite.config.ts": 'import { defineConfig } from "vite";\nimport { holon } from "holon-ui/vite";\nexport default defineConfig({ plugins: [holon({ input: "pages/sub/app.html", outDir: "build/site" })] });\n',
+    "pages/sub/app.html": '<!doctype html><html><head><title>Sub</title></head><body><script type="module" src="./app.js"></script></body></html>',
+    "pages/sub/app.js": 'import { connect } from "holon-ui/runtime";\nconsole.log(typeof connect);\n',
+    "server.json": JSON.stringify({ name: "example.com/checkout", description: "Orders and totals", version: "1.2.0" }),
+  });
+  assert.ok(read("build/site/app.html").includes("application/ld+json"));
+  assert.deepEqual(readdirSync(join(project, "dist/mcp")), ["index.html"]);
+  assert.ok(read("dist/mcp/index.html").includes("ui/initialize"));
+});
+
+test("holon({ input: 'index.html', mcp: false }) builds from the project root", () => {
+  const { project, read } = build({
+    "vite.config.ts": 'import { defineConfig } from "vite";\nimport { holon } from "holon-ui/vite";\nexport default defineConfig({ plugins: [holon({ input: "index.html", mcp: false })] });\n',
+    "index.html": '<!doctype html><html><head><title>Root</title></head><body><script type="module" src="./root.js"></script></body></html>',
+    "root.js": 'console.log("root");\n',
+    "server.json": JSON.stringify({ name: "example.com/checkout", description: "Orders and totals", version: "1.2.0" }),
+  });
+  assert.ok(read("dist/web/index.html").includes("application/ld+json"));
+  assert.equal(read("dist/web/index.md"), "# Root\n\nOrders and totals\n");
+  assert.equal(existsSync(join(project, "dist/mcp")), false);
+});

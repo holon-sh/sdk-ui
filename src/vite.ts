@@ -5,8 +5,30 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { defaultClientConditions, type Plugin } from "vite";
+
+/** Options for {@link holon}. Paths are relative to the project directory. */
+export interface HolonOptions {
+  /**
+   * The page's HTML entry file. Its directory becomes Vite's `root` unless Vite's config sets one.
+   *
+   * @defaultValue `"ui/index.html"`
+   */
+  input?: string;
+  /**
+   * Where the web page is written.
+   *
+   * @defaultValue `"dist/web"`
+   */
+  outDir?: string;
+  /**
+   * Whether `vite build` also writes the single-file MCP Apps view to `dist/mcp`. Set to `false` for a web-only app.
+   *
+   * @defaultValue `true`
+   */
+  mcp?: boolean;
+}
 
 /** The members of a server.json (https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json) that describe the app to a reader of its page. */
 interface ServerDetail {
@@ -36,8 +58,9 @@ const player = `<!doctype html>
  * ```
  *
  * The page is `ui/index.html`. The web page goes to `dist/web`. The view goes to `dist/mcp`, as one HTML file with its
- * scripts, styles and images inside, because a host loads nothing beside it. The build fails if something can't go inside,
- * and warns about files of the public folder that the view names, which it won't have.
+ * scripts, styles and images inside, because a host loads nothing beside it. Pass {@link HolonOptions} to change `input`,
+ * `outDir`, or set `mcp: false` for a web-only app. The build fails if something can't go inside, and warns about files of
+ * the public folder that the view names, which it won't have.
  *
  * The plugin also tells search engines and agents about the app, from the `server.json` beside `ui` or else from what its
  * code declares:
@@ -50,18 +73,22 @@ const player = `<!doctype html>
  * Under `holon dev` nothing is built. The project's own Vite serves the page, so a save shows in the open page at once. A
  * view that is open in a host updates too. It gets each change through the host, so it needs no network access.
  */
-export function holon(): Plugin[] {
+export function holon(options: HolonOptions = {}): Plugin[] {
+  const { input = "ui/index.html", outDir = "dist/web", mcp = true } = options;
   let declaration = "";
   let generated = "";
   let publicDir = "";
+  let root = "";
+  let entry = "index.html";
   const readServer = async (): Promise<ServerDetail | undefined> =>
     existsSync(declaration) ? JSON.parse(readFileSync(declaration, "utf8")) : existsSync(generated) ? (await import(`data:text/javascript;base64,${readFileSync(generated, "base64")}`)).default : undefined;
   const isPublic = (name: string) => publicDir !== "" && existsSync(join(publicDir, name));
   return [{
     name: "holon:linked-data",
     configResolved(config) {
-      declaration = join(dirname(config.root), "server.json");
-      generated = join(dirname(config.root), "generated/holon-ui/server.mjs");
+      const project = root && !isAbsolute(root) ? resolve(config.root, relative(root, ".")) : dirname(config.root);
+      declaration = join(project, "server.json");
+      generated = join(project, "generated/holon-ui/server.mjs");
       publicDir = config.publicDir;
     },
     // Puts in each page a JSON-LD data block (https://www.w3.org/TR/json-ld11/#embedding-json-ld-in-html-documents)
@@ -137,44 +164,65 @@ export function holon(): Plugin[] {
   }, {
     name: "holon",
     // A built page names its files relatively, so it works at any path. A development server needs the path it serves at.
-    config: (_, { command }) => ({
-      root: "ui",
-      ...(command === "build" && { base: "./" }),
-      builder: {},
-      build: { outDir: "../dist/web", emptyOutDir: true },
-      environments: {
-        mcp: {
-          consumer: "client",
-          resolve: { conditions: ["mcp-app", ...defaultClientConditions] },
-          build: {
-            outDir: "../dist/mcp",
-            copyPublicDir: false,
-            assetsInlineLimit: () => true,
-            rolldownOptions: { output: { codeSplitting: false } },
+    config: (userConfig, { command }) => {
+      root = userConfig.root ?? dirname(input);
+      entry = options.input === undefined ? "index.html" : relative(root, input).replaceAll("\\", "/");
+      const webOutDir = isAbsolute(outDir) ? outDir : relative(root, outDir);
+      const customInput = entry === "index.html" ? undefined : resolve(root, entry);
+      return {
+        root,
+        ...(command === "build" && { base: "./" }),
+        ...(mcp && { builder: {} }),
+        build: {
+          outDir: webOutDir,
+          emptyOutDir: true,
+          ...(customInput && { rolldownOptions: { input: customInput } }),
+        },
+        ...(mcp && {
+          environments: {
+            mcp: {
+              consumer: "client",
+              resolve: { conditions: ["mcp-app", ...defaultClientConditions] },
+              build: {
+                outDir: relative(root, "dist/mcp"),
+                copyPublicDir: false,
+                assetsInlineLimit: () => true,
+                rolldownOptions: {
+                  ...(customInput && { input: customInput }),
+                  output: { codeSplitting: false },
+                },
+              },
+            },
           },
+        }),
+      };
+    },
+    ...(mcp && {
+      applyToEnvironment: ({ name }) => name === "mcp",
+      generateBundle: {
+        order: "post",
+        handler(_, bundle) {
+          const { [entry]: page, ...files } = bundle;
+          if (page?.type !== "asset" || typeof page.source !== "string") return this.error(`holon-ui/vite builds the view from ${input}`);
+          for (const [name, file] of Object.entries(files)) {
+            const url = page.source.indexOf(`"./${name}"`);
+            const inlined = file.type === "chunk"
+              ? `<script type="module">${file.code.replaceAll("<!--", "\\x3C!--")}`
+              : typeof file.source === "string" ? `<style>${file.source.replaceAll("</", "<\\/")}</style>` : undefined;
+            if (url < 0 || inlined === undefined) this.error(`holon-ui/vite cannot inline ${name} into the view, which a host loads as one HTML file; import a worker with ?worker&inline`);
+            const startTag = page.source.slice(page.source.lastIndexOf("<", url), page.source.indexOf(">", url) + 1);
+            page.source = page.source.replace(startTag, () => inlined);
+            delete bundle[name];
+          }
+          const paths = page.source.replace(/<(meta|link(?![^>]*stylesheet))\b[^>]*>/g, "").matchAll(/["'`(]\.{0,2}\/([\w-][^"'`()?#]*)/g);
+          const missing = new Set(Array.from(paths, ([, path]) => path!).filter(isPublic));
+          if (missing.size) this.warn(`holon-ui/vite leaves ${[...missing].join(", ")} out of the view, which a host loads as one HTML file; import what the view needs instead of naming it in the public folder`);
+          if (entry !== "index.html") {
+            delete bundle[entry];
+            this.emitFile({ type: "asset", fileName: "index.html", source: page.source });
+          }
         },
       },
     }),
-    applyToEnvironment: ({ name }) => name === "mcp",
-    generateBundle: {
-      order: "post",
-      handler(_, bundle) {
-        const { "index.html": page, ...files } = bundle;
-        if (page?.type !== "asset" || typeof page.source !== "string") return this.error("holon-ui/vite builds the view from ui/index.html");
-        for (const [name, file] of Object.entries(files)) {
-          const url = page.source.indexOf(`"./${name}"`);
-          const inlined = file.type === "chunk"
-            ? `<script type="module">${file.code.replaceAll("<!--", "\\x3C!--")}`
-            : typeof file.source === "string" ? `<style>${file.source.replaceAll("</", "<\\/")}</style>` : undefined;
-          if (url < 0 || inlined === undefined) this.error(`holon-ui/vite cannot inline ${name} into the view, which a host loads as one HTML file; import a worker with ?worker&inline`);
-          const startTag = page.source.slice(page.source.lastIndexOf("<", url), page.source.indexOf(">", url) + 1);
-          page.source = page.source.replace(startTag, () => inlined);
-          delete bundle[name];
-        }
-        const paths = page.source.replace(/<(meta|link(?![^>]*stylesheet))\b[^>]*>/g, "").matchAll(/["'`(]\.{0,2}\/([\w-][^"'`()?#]*)/g);
-        const missing = new Set(Array.from(paths, ([, path]) => path!).filter(isPublic));
-        if (missing.size) this.warn(`holon-ui/vite leaves ${[...missing].join(", ")} out of the view, which a host loads as one HTML file; import what the view needs instead of naming it in the public folder`);
-      },
-    },
   }];
 }
