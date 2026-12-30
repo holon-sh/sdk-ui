@@ -1,5 +1,5 @@
 import type { App, AppOptions } from "@modelcontextprotocol/ext-apps";
-import type { StandardSchemaV1, StandardSchemaWithJSON, ToolAnnotations } from "@modelcontextprotocol/client";
+import { UnauthorizedError, type StandardSchemaV1, type StandardSchemaWithJSON, type ToolAnnotations } from "@modelcontextprotocol/client";
 import type { AppClient, AsData, CallMetadata, CallOptions, Contract, EndpointBinding, Identity, Preparable, Server, SessionClient, ToolResult, Tools, Untyped } from "holon-sh/runtime";
 
 /**
@@ -255,13 +255,14 @@ export interface OwnApp {
 export type Runtime = <S extends Record<string, unknown> = {}, O extends Record<string, unknown> = {}>(app: OwnApp, options?: ConnectOptions<S, O>) => Promise<Page<Untyped>>;
 
 /**
- * Reports whether an error from calling an app means the person must sign in (HTTP 401), such as when a browser session
- * has expired.
+ * Reports whether an error from calling an app means the person must sign in or authorize again: an HTTP 401 failure
+ * (such as an expired browser session) or an MCP `UnauthorizedError` (including HTTP 401 with a token-only
+ * `web.authProvider` or an interactive OAuth re-authorization prompt).
  *
  * @category The connected page
  */
 export function isSignInRequired(error: unknown): boolean {
-  return error instanceof Error && "status" in error && error.status === 401;
+  return error instanceof UnauthorizedError || (error instanceof Error && "status" in error && error.status === 401);
 }
 
 export async function validate<T>(schema: StandardSchemaV1<unknown, T>, value: unknown, label: string): Promise<T> {

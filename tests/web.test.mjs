@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { acceptedContent, createMcpHandler, fromJsonSchema, inputRequired, McpServer } from "@modelcontextprotocol/server";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { z } from "zod";
+import { UnauthorizedError } from "@modelcontextprotocol/client";
 import { CallError, connect, isSignInRequired } from "holon-ui/runtime";
 
 const identity = { name: "example.com/checkout", version: "1" };
@@ -270,6 +271,7 @@ test("other tools are still offered when WebMCP rejects one or the app cannot be
 
 test("isSignInRequired recognizes HTTP 401 failures from calling an app, and rejects other errors", async t => {
   let status = 200;
+  let challenge = "Bearer";
   const handler = createMcpHandler(() => {
     const server = new McpServer({ name: "checkout", version: "1" });
     server.registerTool("get_order", { inputSchema: order.input, outputSchema: order.output }, async ({ id }) => ({
@@ -281,7 +283,7 @@ test("isSignInRequired recognizes HTTP 401 failures from calling an app, and rej
   const dispatch = toNodeHandler(handler);
   const http = createServer((req, res) => {
     if (status !== 200) {
-      res.writeHead(status, status === 401 ? { "WWW-Authenticate": "Bearer" } : {});
+      res.writeHead(status, status === 401 || status === 403 ? { "WWW-Authenticate": challenge } : {});
       res.end();
       return;
     }
@@ -303,8 +305,8 @@ test("isSignInRequired recognizes HTTP 401 failures from calling an app, and rej
       { name: "broken", inputSchema: { type: "object" } },
     ],
   };
-  const open = async () => {
-    const connected = await connect({ identity, own: "checkout", contract, endpoint: "/mcp/checkout" });
+  const open = async options => {
+    const connected = await connect({ identity, own: "checkout", contract, endpoint: "/mcp/checkout" }, options);
     t.after(() => connected.close());
     return connected;
   };
@@ -327,6 +329,16 @@ test("isSignInRequired recognizes HTTP 401 failures from calling an app, and rej
   status = 500;
   await assert.rejects(mid.app.get_order({ id: "abc" }), error => !isSignInRequired(error));
 
+  status = 200;
+  const bearer = await open({ web: { endpoint: "/mcp/checkout", authProvider: { token: async () => "stale-token" } } });
+  assert.deepEqual(await bearer.app.get_order({ id: "abc" }), { total: 3 });
+  status = 401;
+  await assert.rejects(bearer.app.get_order({ id: "abc" }), error => error instanceof UnauthorizedError && isSignInRequired(error));
+  status = 403;
+  challenge = 'Bearer error="insufficient_scope", scope="admin"';
+  await assert.rejects(bearer.app.get_order({ id: "abc" }), error => !isSignInRequired(error));
+
+  assert.equal(isSignInRequired(new UnauthorizedError()), true);
   assert.equal(isSignInRequired(Object.assign(new Error("Sign in required"), { status: 401 })), true);
   for (const value of [null, undefined, "401", { status: 401 }, new Error("401"), Object.assign(new Error("Forbidden"), { status: 403 })]) {
     assert.equal(isSignInRequired(value), false);
@@ -384,6 +396,7 @@ test("signInURL and signOut bind to the connected app's endpoint", async t => {
   assert.equal(submitted[0].connected, true);
   assert.equal(submitted[0].form.method, "post");
   assert.equal(submitted[0].form.action, "/.well-known/holon/logout");
+  assert.equal(submitted[0].form.target, "_top");
   assert.deepEqual(
     submitted[0].form.children.map(({ tagName, type, name, value }) => ({ tagName, type, name, value })),
     [{ tagName: "INPUT", type: "hidden", name: "resource", value: resource }],

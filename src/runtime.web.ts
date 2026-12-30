@@ -111,6 +111,7 @@ export const connect: Runtime = async ({ identity, own, contract, endpoint }, { 
     const form = document.createElement("form");
     form.method = "post";
     form.action = "/.well-known/holon/logout";
+    form.target = "_top";
     const input = document.createElement("input");
     input.type = "hidden";
     input.name = "resource";
