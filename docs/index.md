@@ -14,5 +14,5 @@ npm install -D holon-types typescript vite
 | Show the answer that opened the page inside a host | {@link "holon-ui/runtime".Opened | opened} |
 | Offer a tool of the page to an agent | {@link "holon-ui/runtime".PageTool | tools} |
 | Ask the person in a dialog of your own | {@link "holon-ui/runtime".Page | elicit} |
-| Handle a call that was refused | [CallError](https://holonlabs.ai/docs/reference/typescript/runtime#CallError), from `holon-ui/runtime` |
+| Handle a call that was refused | [CallError](https://holonlabs.ai/docs/reference/typescript/holon-sh#CallError), from `holon-ui/runtime` |
 | Build the page | {@link "holon-ui/vite".holon | holon}, from `holon-ui/vite` |

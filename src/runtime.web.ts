@@ -41,9 +41,9 @@
  * that calls other apps too, each at an `endpoint` that the page gives.
  *
  * `holon-ui/runtime` also exports these from `holon-sh/runtime`, where their pages are:
- * [`CallError`](https://holonlabs.ai/docs/reference/typescript/runtime#CallError),
+ * [`CallError`](https://holonlabs.ai/docs/reference/typescript/holon-sh#CallError),
  * [`AppClient`](https://holonlabs.ai/docs/reference/typescript/runtime#AppClient),
- * [`Task`](https://holonlabs.ai/docs/reference/typescript/holon-sh#Task),
+ * [`Task`](https://holonlabs.ai/docs/reference/typescript/runtime#Task),
  * [`TaskProgress`](https://holonlabs.ai/docs/reference/typescript/runtime#TaskProgress),
  * [`Event`](https://holonlabs.ai/docs/reference/typescript/runtime#Event) and
  * [the others](https://holonlabs.ai/docs/reference/typescript/runtime).

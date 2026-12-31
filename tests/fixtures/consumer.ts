@@ -73,15 +73,7 @@ view.close();
 connect({ tools: { get_order: { description: "Shadow", execute: () => {} } } });
 // @ts-expect-error Nor one that is called by name.
 connect({ tools: { tasks: { description: "Shadow", execute: () => {} } } });
-try {
-  await app.get_order({ orderId: "own" });
-} catch (error) {
-  if (error instanceof CallError) {
-    const message: string = error.message;
-    const text: string | undefined = error.text;
-    const data: unknown = error.data;
-    const cancelled: boolean = error.cancelled;
-    const resultType: "complete" | "input_required" = error.result.resultType;
-    void [message, text, data, cancelled, resultType];
-  }
+declare const thrown: unknown;
+if (thrown instanceof CallError) {
+  const _error: [string, string, string, string | undefined, unknown, boolean, "complete" | "input_required"] = [thrown.app, thrown.tool, thrown.message, thrown.text, thrown.data, thrown.cancelled, thrown.result.resultType];
 }

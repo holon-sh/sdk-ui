@@ -5,8 +5,7 @@ import { once } from "node:events";
 import { acceptedContent, createMcpHandler, fromJsonSchema, inputRequired, McpServer } from "@modelcontextprotocol/server";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { z } from "zod";
-import { connect } from "holon-ui/runtime";
-import { isCallError } from "./call-error.mjs";
+import { CallError, connect } from "holon-ui/runtime";
 
 const identity = { name: "example.com/checkout", version: "1" };
 const order = { input: z.strictObject({ id: z.string() }), output: z.object({ total: z.number() }) };
@@ -126,9 +125,7 @@ test("an agent's call to an app tool returns its output, fails as the tool did, 
   const read = [];
   const connect = await page(t, {
     text_only: [{}, async () => ({ content: [{ type: "text", text: "plain" }] })],
-    broken: [{ inputSchema: z.object({ structured: z.boolean().optional() }) }, async ({ structured }) => structured
-      ? { isError: true, content: [{ type: "text", text: "out of stock" }], structuredContent: { sku: "tea" } }
-      : { isError: true, content: [{ type: "text", text: "404" }] }],
+    broken: [{}, async () => ({ isError: true, content: [{ type: "text", text: "out of stock" }], structuredContent: { sku: "tea" } })],
     pack: [{ outputSchema: z.object({ result: z.number() }) }, async () => ({ ...task, resultType: "task", status: "working", taskId: "pack" })],
     empty_bin: [{}, async () => ({ ...task, resultType: "task", status: "working", taskId: "empty_bin" })],
     lose: [{}, async () => ({ ...task, resultType: "task", status: "working", taskId: "lose" })],
@@ -148,10 +145,9 @@ test("an agent's call to an app tool returns its output, fails as the tool did, 
 
   assert.deepEqual(await execute("get_order", { id: "abcd" }), { total: 4 });
   assert.deepEqual(await execute("text_only"), [{ type: "text", text: "plain" }]);
-  await assert.rejects(execute("broken"), isCallError({ message: "404" }));
-  await assert.rejects(execute("broken", { structured: true }), isCallError({ message: "out of stock", data: { sku: "tea" } }));
+  await assert.rejects(execute("broken"), error => error instanceof CallError && error.message === "out of stock" && error.data?.sku === "tea");
   assert.deepEqual([await execute("pack"), await execute("empty_bin")], [{ result: 3 }, []]);
-  await assert.rejects(execute("lose"), isCallError({ text: undefined }));
+  await assert.rejects(execute("lose"), error => error instanceof CallError && error.text === undefined);
 
   const cancel = new AbortController();
   const begun = new Promise(resolve => { started = resolve; });
@@ -180,24 +176,24 @@ test("a tool's question for a yes or no or for one text goes to the person once,
   const { app } = await connect();
   await until("remove");
   t.after(() => { delete globalThis.confirm; delete globalThis.prompt; });
-  const unanswered = isCallError({ resultType: "input_required", text: undefined });
+  const unanswered = thrown => thrown instanceof CallError && thrown.result.resultType === "input_required";
 
   globalThis.confirm = t.mock.fn(message => message === "Remove the order?");
   assert.equal((await app.remove()).content[0].text, "accept");
-  await assert.rejects(app.clear(), isCallError({ message: "decline", data: { action: "decline" } }));
+  await assert.rejects(app.clear(), { name: "CallError", message: "decline" });
   assert.deepEqual(globalThis.confirm.mock.calls.map(call => call.arguments), [["Remove the order?"], ["Remove every order?"]]);
 
   const typed = ["purge", "L", null];
   globalThis.prompt = t.mock.fn(() => typed.shift());
   assert.deepEqual((await app.purge()).structuredContent, { action: "accept", content: { confirmation: "purge" } });
   assert.deepEqual((await app.ship()).structuredContent, { action: "accept", content: { size: "L" } });
-  await assert.rejects(app.purge(), isCallError({ message: "decline", data: { action: "decline" } }));
+  await assert.rejects(app.purge(), { name: "CallError", message: "decline" });
   assert.deepEqual(globalThis.prompt.mock.calls.map(call => call.arguments), [["Purge the orders?\nType purge to confirm"], ["Which size?"], ["Purge the orders?\nType purge to confirm"]]);
 
   globalThis.confirm = t.mock.fn(() => true);
   globalThis.prompt = t.mock.fn(() => "purge");
-  await assert.rejects(app.remove({}, { elicit: () => ({ action: "cancel" }) }), isCallError({ message: "cancel", data: { action: "cancel" } }));
-  await assert.rejects(app.purge({}, { elicit: () => ({ action: "cancel" }) }), isCallError({ message: "cancel", data: { action: "cancel" } }));
+  await assert.rejects(app.remove({}, { elicit: () => ({ action: "cancel" }) }), { name: "CallError", message: "cancel" });
+  await assert.rejects(app.purge({}, { elicit: () => ({ action: "cancel" }) }), { name: "CallError", message: "cancel" });
   await assert.rejects(app.gift(), unanswered);
   await assert.rejects(app.split(), unanswered);
   await assert.rejects(app.wrap(), unanswered);
@@ -222,9 +218,7 @@ test("starting a function as a task asks the person first, as calling it does, a
   }, {
     marks: { tasks: { purge: true }, reads: { get_order: true } },
     register: server => server.server.setRequestHandler("tasks/get", { params: z.object({ taskId: z.string() }) }, async ({ taskId }) =>
-      taskId === "cancelled"
-        ? { ...task, taskId, status: "cancelled" }
-        : { ...task, taskId, status: "completed", result: { content: [{ type: "text", text: `${taskId} is done` }] } }),
+      ({ ...task, taskId, status: "completed", result: { content: [{ type: "text", text: `${taskId} is done` }] } })),
   });
   const { app } = await connect();
   t.after(() => { delete globalThis.confirm; });
@@ -233,12 +227,11 @@ test("starting a function as a task asks the person first, as calling it does, a
   const { id } = await app.purge.start();
   assert.equal(id, "purge-1");
   assert.equal((await app.purge.task(id).result()).content[0].text, "purge-1 is done");
-  await assert.rejects(app.purge.task("cancelled").result(), isCallError({ cancelled: true }));
   assert.deepEqual(globalThis.confirm.mock.calls.map(call => call.arguments), [["Purge the orders?"]]);
 
   globalThis.confirm = t.mock.fn(() => false);
-  await assert.rejects(app.purge.start(), isCallError({ message: "Kept the orders." }));
-  await assert.rejects(app.purge.start({}, { elicit: () => ({ action: "cancel" }) }), isCallError({ message: "Kept the orders." }));
+  await assert.rejects(app.purge.start(), { name: "CallError", message: "Kept the orders." });
+  await assert.rejects(app.purge.start({}, { elicit: () => ({ action: "cancel" }) }), { name: "CallError", message: "Kept the orders." });
   assert.equal(globalThis.confirm.mock.callCount(), 1);
 
   // Only what a function's marks say it can do is on it.

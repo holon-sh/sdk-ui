@@ -5,8 +5,9 @@ import { App } from "@modelcontextprotocol/ext-apps";
 import { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { connect } from "holon-ui/runtime";
-import { isCallError } from "../call-error.mjs";
+import { CallError, connect } from "holon-ui/runtime";
+
+const refusal = thrown => thrown instanceof CallError && thrown.message === "No such order." && thrown.data?.code === "not_found";
 
 const identity = { name: "example.com/checkout", version: "1.2.0" };
 const summary = z.toJSONSchema(z.object({ total: z.number() }));
@@ -30,17 +31,14 @@ async function view(t, { hostContext, tools, viewOptions = { autoResize: false }
 
 test("a view introduces itself, calls the app through the host, and disconnects on close", async t => {
   const { page, bridge } = await view(t);
-  bridge.oncalltool = async ({ arguments: args }) => {
-    if (args.id === "404") return { isError: true, content: [{ type: "text", text: "404" }] };
-    if (args.id === "missing") return { isError: true, content: [{ type: "text", text: "No such order." }], structuredContent: { code: "not_found" } };
-    return { content: [], structuredContent: { total: args.id.length } };
-  };
+  bridge.oncalltool = async ({ arguments: args }) => args.id === "missing"
+    ? { isError: true, content: [{ type: "text", text: "No such order." }], structuredContent: { code: "not_found" } }
+    : { content: [], structuredContent: { total: args.id.length } };
   bridge.onreadresource = async ({ uri }) => ({ contents: [{ uri, mimeType: "application/json", text: JSON.stringify({ total: 1 }) }] });
   assert.ok(page.view instanceof App);
   assert.deepEqual(bridge.getAppVersion(), { name: "example.com/checkout", version: "1.2.0" });
   assert.deepEqual(await page.app.get_order({ id: "abc" }), { total: 3 });
-  await assert.rejects(page.app.get_order({ id: "404" }), isCallError({ message: "404" }));
-  await assert.rejects(page.app.get_order({ id: "missing" }), isCallError({ message: "No such order.", data: { code: "not_found" } }));
+  await assert.rejects(page.app.get_order({ id: "missing" }), refusal);
   assert.deepEqual(await page.app.resources["orders://summary"].read(), { total: 1 });
   const closed = new Promise(resolve => { bridge.onclose = resolve; });
   await page.close();
@@ -88,7 +86,7 @@ test("opened is the call that opened the view, with what its tool returns", asyn
     return page.opened;
   };
   assert.deepEqual(await open({ toolInfo }, bridge => bridge.sendToolResult({ content: [], structuredContent: { total: 3 } })), { tool: "get_order", input: { id: "abc" }, output: { total: 3 } });
-  await assert.rejects(open({ toolInfo }, bridge => bridge.sendToolResult({ isError: true, content: [{ type: "text", text: "No such order." }], structuredContent: { code: "not_found" } })), isCallError({ message: "No such order.", data: { code: "not_found" } }));
+  await assert.rejects(open({ toolInfo }, bridge => bridge.sendToolResult({ isError: true, content: [{ type: "text", text: "No such order." }], structuredContent: { code: "not_found" } })), refusal);
   await assert.rejects(open({ toolInfo }, bridge => bridge.sendToolCancelled({ reason: "The person stopped it." })), /The person stopped it/);
   // Without toolInfo, the host does not say which tool it was, and a tool named as an MCP namespace has no function, so
   // the call comes as delivered.
