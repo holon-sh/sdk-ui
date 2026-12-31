@@ -6,17 +6,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import type { Implementation } from "@modelcontextprotocol/client";
 import { defaultClientConditions, type Plugin } from "vite";
-
-/** What the app's code declares that describes the app to a reader of its page. */
-interface ServerDetail {
-  name: string;
-  title?: string;
-  description: string;
-  version: string;
-  websiteUrl?: string;
-  icons?: { src: string }[];
-}
 
 const player = `<!doctype html>
 <meta charset="utf-8">
@@ -51,7 +42,7 @@ const player = `<!doctype html>
 export function holon(): Plugin[] {
   let generated = "";
   let publicDir = "";
-  const readServer = async (): Promise<ServerDetail | undefined> =>
+  const readServer = async (): Promise<Implementation & { description: string } | undefined> =>
     existsSync(generated) ? (await import(`data:text/javascript;base64,${readFileSync(generated, "base64")}`)).default : undefined;
   const isPublic = (name: string) => publicDir !== "" && existsSync(join(publicDir, name));
   return [{
