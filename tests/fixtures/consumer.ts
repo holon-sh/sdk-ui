@@ -1,4 +1,4 @@
-import type { AppClient, Connect } from "holon-ui/runtime";
+import { CallError, type AppClient, type Connect } from "holon-ui/runtime";
 import type { Accept, File, MaxSize } from "holon-ui/files";
 import { z } from "zod";
 
@@ -73,3 +73,15 @@ view.close();
 connect({ tools: { get_order: { description: "Shadow", execute: () => {} } } });
 // @ts-expect-error Nor one that is called by name.
 connect({ tools: { tasks: { description: "Shadow", execute: () => {} } } });
+try {
+  await app.get_order({ orderId: "own" });
+} catch (error) {
+  if (error instanceof CallError) {
+    const message: string = error.message;
+    const text: string | undefined = error.text;
+    const data: unknown = error.data;
+    const cancelled: boolean = error.cancelled;
+    const resultType: "complete" | "input_required" = error.result.resultType;
+    void [message, text, data, cancelled, resultType];
+  }
+}

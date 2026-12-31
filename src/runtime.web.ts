@@ -4,7 +4,7 @@
  *
  * ```ts
  * import { connect } from "#holon-ui";
- * import { ToolCallError } from "holon-ui/runtime";
+ * import { CallError } from "holon-ui/runtime";
  *
  * const form = document.querySelector("form")!;
  * const answer = document.querySelector("output")!;
@@ -17,13 +17,13 @@
  *     const { cents } = await app.price_of({ item: String(new FormData(form).get("item")) });
  *     answer.value = `${cents} cents`;
  *   } catch (error) {
- *     if (!(error instanceof ToolCallError)) throw error;
+ *     if (!(error instanceof CallError)) throw error;
  *     answer.value = error.message;
  *   }
  * });
  * ```
  *
- * A call that the app refuses, or that fails there, throws a `ToolCallError`. Its `message` is what the app says, so it can
+ * A call that the app refuses, or that fails there, throws a `CallError`. Its `message` is what the app says, so it can
  * be shown.
  *
  * The same page runs in two places: on the web, and inside an MCP Apps host such as Claude or ChatGPT, beside the answer of
@@ -41,7 +41,7 @@
  * that calls other apps too, each at an `endpoint` that the page gives.
  *
  * `holon-ui/runtime` also exports these from `holon-sh/runtime`, where their pages are:
- * [`ToolCallError`](https://holonlabs.ai/docs/reference/typescript/runtime#ToolCallError),
+ * [`CallError`](https://holonlabs.ai/docs/reference/typescript/runtime#CallError),
  * [`AppClient`](https://holonlabs.ai/docs/reference/typescript/runtime#AppClient),
  * [`Task`](https://holonlabs.ai/docs/reference/typescript/holon-sh#Task),
  * [`TaskProgress`](https://holonlabs.ai/docs/reference/typescript/runtime#TaskProgress),
@@ -54,10 +54,10 @@
 // The page calls its app over HTTP, and the browser's agent, if any, learns every tool through WebMCP, because nothing
 // else tells it about them. https://webmachinelearning.github.io/webmcp/#dom-document-modelcontext
 import { Client, getDisplayName, StreamableHTTPClientTransport, type Tool, type ToolAnnotations } from "@modelcontextprotocol/client";
-import { bindApps, ToolCallError, type AppClient, type ElicitHandler, type EndpointBinding, type Identity, type ToolCallOptions, type Untyped } from "holon-sh/runtime";
+import { bindApps, CallError, type AppClient, type ElicitHandler, type EndpointBinding, type Identity, type ToolCallOptions, type Untyped } from "holon-sh/runtime";
 import { validate, type AnyPageTool, type Runtime } from "./page.js";
 
-export { bindApps, ToolCallError } from "holon-sh/runtime";
+export { bindApps, CallError } from "holon-sh/runtime";
 export type { AppClient, AuthProvider, CallMetadata, CallOptions, Contract, ElicitHandler, EndpointBinding, Event, EventSource, EventSubscribeOptions, Identity, Returned, Server, Task, TaskProgress, ToolCallOptions, ToolResult, Tools, Untyped } from "holon-sh/runtime";
 export type { Connect, ConnectOptions, HostCallOptions, HostClient, HostFunction, Opened, Page, PageTool } from "./page.js";
 type ModelContextTool = WebMCP.ModelContextTool;
@@ -152,7 +152,7 @@ function serverTool(own: string, client: AppClient<Untyped>, tool: Tool): ModelC
       }
       const result = await client.tools.call({ name: tool.name, arguments: input }, { signal });
       // An agent can only supply arguments, so it cannot answer a question the server asks back.
-      if (result.resultType === "input_required" || result.isError) throw new ToolCallError(own, tool.name, result);
+      if (result.resultType === "input_required" || result.isError) throw new CallError(own, tool.name, result);
       return result.structuredContent ?? result.content;
     },
   };

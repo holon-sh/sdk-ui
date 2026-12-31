@@ -11,7 +11,7 @@ The app declares a function, here in [TypeScript](https://github.com/holon-sh/sd
 
 ```ts
 // server.ts
-import { App, ToolError } from "holon-sh";
+import { App, FnError } from "holon-sh";
 
 const app = new App({
   name: "com.example/shop",
@@ -26,7 +26,7 @@ const prices = new Map([["tea", 450]]);
 /** Look up what an item costs, in cents. */
 export const price_of = app.fn.read(({ item }: { item: string }): number => {
   const cents = prices.get(item);
-  if (cents === undefined) throw new ToolError(`${item} is not on sale.`);
+  if (cents === undefined) throw new FnError(`${item} is not on sale.`);
   return cents;
 }, { page: true });
 ```
