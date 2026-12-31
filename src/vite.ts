@@ -16,7 +16,6 @@ interface ServerDetail {
   version: string;
   websiteUrl?: string;
   icons?: { src: string }[];
-  repository?: { url: string };
 }
 
 const player = `<!doctype html>
@@ -67,7 +66,7 @@ export function holon(): Plugin[] {
     async transformIndexHtml(html) {
       const server = await readServer();
       if (!server || /<script\b[^>]*\stype\s*=\s*["']?application\/ld\+json\b/i.test(html)) return [];
-      const { name, title, description, version, websiteUrl, icons, repository } = server;
+      const { name, title, description, version, websiteUrl, icons } = server;
       const children = JSON.stringify({
         "@context": "https://schema.org",
         "@type": "WebApplication",
@@ -77,7 +76,6 @@ export function holon(): Plugin[] {
         softwareVersion: version,
         url: websiteUrl,
         image: icons?.map(icon => icon.src),
-        sameAs: repository?.url,
       }).replaceAll("<", "\\u003c");
       return [{ tag: "script", attrs: { type: "application/ld+json" }, children, injectTo: "head" }];
     },

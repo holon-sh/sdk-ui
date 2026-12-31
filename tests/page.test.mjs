@@ -38,13 +38,13 @@ test("vite build describes the app in its web page from what its code declares, 
   const own = { "@context": "https://schema.org", "@type": "WebSite", name: "Checkout" };
   const required = { name: "example.com/checkout", description: "Orders </script><!-- and totals", version: "1.2.0" };
   const app = { "@context": "https://schema.org", "@type": "WebApplication", identifier: "example.com/checkout", description: "Orders </script><!-- and totals", softwareVersion: "1.2.0" };
-  const every = { ...required, title: "Checkout", websiteUrl: "https://checkout.example.com", icons: [{ src: "https://checkout.example.com/icon.png", sizes: ["48x48"] }], repository: { url: "https://github.com/example/checkout", source: "github" } };
+  const every = { ...required, title: "Checkout", websiteUrl: "https://checkout.example.com", icons: [{ src: "https://checkout.example.com/icon.png", sizes: ["48x48"] }] };
   for (const { name, files, described } of [
     { name: "nothing declared", files: {}, described: [] },
     {
       name: "every member",
       files: declared(every),
-      described: [{ ...app, name: "Checkout", url: "https://checkout.example.com", image: ["https://checkout.example.com/icon.png"], sameAs: "https://github.com/example/checkout" }],
+      described: [{ ...app, name: "Checkout", url: "https://checkout.example.com", image: ["https://checkout.example.com/icon.png"] }],
     },
     { name: "required members only", files: declared(required), described: [app] },
     {
