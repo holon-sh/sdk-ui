@@ -14,10 +14,10 @@ const empty = async () => ({ content: [] });
 const task = { taskId: "purge-1", createdAt: "2026-12-25T00:00:00Z", lastUpdatedAt: "2026-12-25T00:00:00Z", ttlMs: null };
 
 // Serves an MCP server at /mcp on a local origin, and returns the origin.
-async function serve(t, factory) {
+async function serve(t, factory, intercept) {
   const handler = createMcpHandler(factory, { legacy: "reject" });
   const dispatch = toNodeHandler(handler);
-  const http = createServer((req, res) => { void dispatch(req, res).catch(() => res.destroy()); });
+  const http = createServer((req, res) => { if (!intercept?.(req, res)) void dispatch(req, res).catch(() => res.destroy()); });
   t.after(async () => {
     await handler.close();
     http.closeAllConnections();
@@ -31,14 +31,14 @@ async function serve(t, factory) {
 // Serves the page's own app at /mcp on the page's origin: get_order and tools, each [config, handler], all in the
 // page's contract as a generated one would have them, with the marks given, and what register adds outside it. With
 // origin, the app is somewhere the page cannot reach.
-async function page(t, tools = {}, { register = () => {}, origin, marks } = {}) {
+async function page(t, tools = {}, { register = () => {}, origin, marks, intercept } = {}) {
   const served = { get_order: [{ description: "Read one order", inputSchema: order.input, outputSchema: order.output, annotations: { readOnlyHint: true } }, async ({ id }) => ({ content: [{ type: "text", text: id }], structuredContent: { total: id.length } })], ...tools };
   origin ??= await serve(t, () => {
     const server = new McpServer({ name: "checkout", version: "1" });
     for (const [name, [config, handler]] of Object.entries(served)) server.registerTool(name, config, handler);
     register(server);
     return server;
-  });
+  }, intercept);
   globalThis.location = { origin };
   t.after(() => { delete globalThis.location; });
   const contract = { tools: Object.entries(served).map(([name, [{ outputSchema }]]) => ({ name, inputSchema: { type: "object" }, ...(outputSchema && { outputSchema: z.toJSONSchema(outputSchema) }) })), ...marks };
@@ -272,48 +272,19 @@ test("other tools are still offered when WebMCP rejects one or the app cannot be
 test("isSignInRequired recognizes HTTP 401 failures from calling an app, and rejects other errors", async t => {
   let status = 200;
   let challenge = "Bearer";
-  const handler = createMcpHandler(() => {
-    const server = new McpServer({ name: "checkout", version: "1" });
-    server.registerTool("get_order", { inputSchema: order.input, outputSchema: order.output }, async ({ id }) => ({
-      content: [{ type: "text", text: id }], structuredContent: { total: id.length },
-    }));
-    server.registerTool("broken", {}, async () => ({ isError: true, content: [{ type: "text", text: "bad" }] }));
-    return server;
-  }, { legacy: "reject" });
-  const dispatch = toNodeHandler(handler);
-  const http = createServer((req, res) => {
-    if (status !== 200) {
+  const open = await page(t, {
+    broken: [{}, async () => ({ isError: true, content: [{ type: "text", text: "bad" }] })],
+  }, {
+    intercept: (_req, res) => {
+      if (status === 200) return false;
       res.writeHead(status, status === 401 || status === 403 ? { "WWW-Authenticate": challenge } : {});
       res.end();
-      return;
-    }
-    void dispatch(req, res).catch(() => res.destroy());
+      return true;
+    },
   });
-  t.after(async () => {
-    await handler.close();
-    http.closeAllConnections();
-    await new Promise(resolve => http.close(resolve));
-  });
-  http.listen(0, "127.0.0.1");
-  await once(http, "listening");
-  globalThis.location = { origin: `http://127.0.0.1:${http.address().port}` };
-  t.after(() => { delete globalThis.location; });
-
-  const contract = {
-    tools: [
-      { name: "get_order", inputSchema: { type: "object" }, outputSchema: z.toJSONSchema(order.output) },
-      { name: "broken", inputSchema: { type: "object" } },
-    ],
-  };
-  const open = async options => {
-    const connected = await connect({ identity, own: "checkout", contract, endpoint: "/mcp/checkout" }, options);
-    t.after(() => connected.close());
-    return connected;
-  };
 
   status = 401;
-  const initial = await open();
-  await assert.rejects(initial.app.get_order({ id: "a" }), error => isSignInRequired(error));
+  await assert.rejects((await open()).app.get_order({ id: "a" }), isSignInRequired);
 
   status = 200;
   const mid = await open();
@@ -321,16 +292,12 @@ test("isSignInRequired recognizes HTTP 401 failures from calling an app, and rej
   await assert.rejects(mid.app.broken(), error => error instanceof CallError && !isSignInRequired(error));
 
   status = 401;
-  await assert.rejects(mid.app.get_order({ id: "abc" }), error => isSignInRequired(error));
+  await assert.rejects(mid.app.get_order({ id: "abc" }), isSignInRequired);
 
-  status = 403;
-  await assert.rejects(mid.app.get_order({ id: "abc" }), error => !isSignInRequired(error));
-
-  status = 500;
-  await assert.rejects(mid.app.get_order({ id: "abc" }), error => !isSignInRequired(error));
+  for (status of [403, 500]) await assert.rejects(mid.app.get_order({ id: "abc" }), error => !isSignInRequired(error));
 
   status = 200;
-  const bearer = await open({ web: { endpoint: "/mcp/checkout", authProvider: { token: async () => "stale-token" } } });
+  const bearer = await open({ web: { endpoint: "/mcp", authProvider: { token: async () => "stale-token" } } });
   assert.deepEqual(await bearer.app.get_order({ id: "abc" }), { total: 3 });
   status = 401;
   await assert.rejects(bearer.app.get_order({ id: "abc" }), error => error instanceof UnauthorizedError && isSignInRequired(error));
@@ -350,8 +317,7 @@ test("signInURL and signOut bind to the connected app's endpoint", async t => {
   const { origin } = globalThis.location;
   globalThis.location = { origin, pathname: "/cloud/", search: "?org=1" };
 
-  const connected = await connectPage({ web: { endpoint: "/mcp/cloud" } });
-  const { signInURL, signOut } = connected;
+  const { signInURL, signOut } = await connectPage({ web: { endpoint: "/mcp/cloud" } });
   const resource = `${origin}/mcp/cloud`;
 
   assert.equal(signInURL(), `/.well-known/holon/login?${new URLSearchParams({ resource, returnTo: "/cloud/?org=1" })}`);
@@ -364,30 +330,15 @@ test("signInURL and signOut bind to the connected app's endpoint", async t => {
   assert.equal(signInURL(), `/.well-known/holon/login?${new URLSearchParams({ resource })}`);
 
   const submitted = [];
-  const children = [];
   globalThis.document = {
-    body: {
-      appendChild(node) {
-        node.isConnected = true;
-        children.push(node);
-        return node;
-      },
-    },
-    createElement(tag) {
-      const element = {
-        tagName: tag.toUpperCase(),
-        isConnected: false,
-        children: [],
-        appendChild(child) {
-          this.children.push(child);
-          return child;
-        },
-        submit() {
-          submitted.push({ form: this, connected: this.isConnected });
-        },
-      };
-      return element;
-    },
+    body: { appendChild: node => ((node.isConnected = true), node) },
+    createElement: tag => ({
+      tagName: tag.toUpperCase(),
+      isConnected: false,
+      children: [],
+      appendChild(child) { this.children.push(child); return child; },
+      submit() { submitted.push({ form: this, connected: this.isConnected }); },
+    }),
   };
   t.after(() => { delete globalThis.document; });
 

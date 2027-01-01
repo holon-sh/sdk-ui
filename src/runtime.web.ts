@@ -108,15 +108,8 @@ export const connect: Runtime = async ({ identity, own, contract, endpoint }, { 
     return `/.well-known/holon/login?${query}`;
   };
   const signOut = () => {
-    const form = document.createElement("form");
-    form.method = "post";
-    form.action = "/.well-known/holon/logout";
-    form.target = "_top";
-    const input = document.createElement("input");
-    input.type = "hidden";
-    input.name = "resource";
-    input.value = resource;
-    form.appendChild(input);
+    const form = Object.assign(document.createElement("form"), { method: "post", action: "/.well-known/holon/logout", target: "_top" });
+    form.appendChild(Object.assign(document.createElement("input"), { type: "hidden", name: "resource", value: resource }));
     document.body.appendChild(form);
     form.submit();
   };
