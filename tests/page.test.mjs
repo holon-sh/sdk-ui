@@ -123,56 +123,47 @@ test("vite build fails when the view would need a file beside it", () => {
   assert.throws(() => build(files), /cannot inline assets\/worker/);
 });
 
-test("holon({ mcp: false }) builds only the web page, with JSON-LD and index.md", () => {
-  const { project, read } = build({
+test("holon({ mcp: false, input, outDir }) builds custom entries, respects emptyOutDir, and adds previews", () => {
+  const webOnly = build({
     "vite.config.ts": fixture("vite.config.ts").replace("holon()", "holon({ mcp: false })"),
     "server.json": JSON.stringify({ name: "example.com/checkout", description: "Orders and totals", version: "1.2.0" }),
   });
-  assert.ok(read("dist/web/index.html").includes("application/ld+json"));
-  assert.equal(read("dist/web/index.md"), "# Checkout\n\nOrders and totals\n");
-  assert.equal(existsSync(join(project, "dist/mcp")), false);
-});
+  assert.ok(webOnly.read("dist/web/index.html").includes("application/ld+json"));
+  assert.equal(webOnly.read("dist/web/index.md"), "# Checkout\n\nOrders and totals\n");
+  assert.equal(existsSync(join(webOnly.project, "dist/mcp")), false);
 
-test("holon({ input, outDir, mcp: false }) builds a custom HTML entry into a custom web directory", () => {
-  const { project, read } = build({
-    "vite.config.ts": 'import { defineConfig } from "vite";\nimport { holon } from "holon-ui/vite";\nexport default defineConfig({ plugins: [holon({ input: "ui/follow-up.html", outDir: "dist/followup-web", mcp: false })] });\n',
-    "ui/follow-up.html": '<!doctype html><html><head><title>Follow-up</title></head><body><output id="out"></output><script type="module" src="./follow-up.js"></script></body></html>',
-    "ui/follow-up.js": 'document.querySelector("#out").textContent = "ready";\n',
-    "server.json": JSON.stringify({ name: "example.com/checkout", description: "Orders and totals", version: "1.2.0" }),
+  const custom = build({
+    "vite.config.ts": 'import { defineConfig } from "vite";\nimport { holon } from "holon-ui/vite";\nexport default defineConfig({ build: { emptyOutDir: false }, plugins: [holon({ input: "ui/follow-up.html", outDir: "dist/followup-web", mcp: false })] });\n',
+    "ui/follow-up.html": '<!doctype html><html><head><title>Follow-up</title></head><body><script type="module" src="./follow-up.js"></script></body></html>',
+    "ui/follow-up.js": 'console.log("ready");\n',
+    "ui/public/og.png": Buffer.from("89504e470d0a1a0a0000000d49484452000004b000000276", "hex"),
+    "dist/followup-web/keep.txt": "keep",
+    "server.json": JSON.stringify({ name: "example.com/checkout", description: "Orders", version: "1.2.0", websiteUrl: "https://checkout.example.com/" }),
   });
-  const html = read("dist/followup-web/follow-up.html");
+  const html = custom.read("dist/followup-web/follow-up.html");
   assert.ok(html.includes(' src="./assets/'));
   assert.ok(html.includes("application/ld+json"));
-  assert.equal(existsSync(join(project, "dist/followup-web/index.md")), false);
-  assert.equal(existsSync(join(project, "dist/web")), false);
-  assert.equal(existsSync(join(project, "dist/mcp")), false);
+  assert.ok(html.includes('property="og:url" content="https://checkout.example.com/follow-up.html"'));
+  assert.equal(custom.read("dist/followup-web/keep.txt"), "keep");
+  assert.equal(existsSync(join(custom.project, "dist/followup-web/index.md")), false);
+  assert.equal(existsSync(join(custom.project, "dist/mcp")), false);
 });
 
-test("holon({ input, outDir }) builds from another directory and still writes dist/mcp/index.html", () => {
-  const { project, read } = build({
-    "vite.config.ts": 'import { defineConfig } from "vite";\nimport { holon } from "holon-ui/vite";\nexport default defineConfig({ plugins: [holon({ input: "pages/sub/app.html", outDir: "build/site" })] });\n',
-    "pages/sub/app.html": '<!doctype html><html><head><title>Sub</title></head><body><script type="module" src="./app.js"></script></body></html>',
-    "pages/sub/app.js": 'import { connect } from "holon-ui/runtime";\nconsole.log(typeof connect);\n',
-    "server.json": JSON.stringify({ name: "example.com/checkout", description: "Orders and totals", version: "1.2.0" }),
-  });
-  assert.ok(read("build/site/app.html").includes("application/ld+json"));
-  assert.deepEqual(readdirSync(join(project, "dist/mcp")), ["index.html"]);
-  assert.ok(read("dist/mcp/index.html").includes("ui/initialize"));
-});
-
-test("holon({ input, outDir }) builds nested entries under an explicit root with inlined script and CSS, and resolves metadata for absolute roots", () => {
+test("holon({ input, outDir }) builds nested entries with inlined assets, dot assetsDir, and absolute or symlinked roots", () => {
   const nested = build({
-    "vite.config.ts": 'import { defineConfig } from "vite";\nimport { holon } from "holon-ui/vite";\nexport default defineConfig({ root: "ui", plugins: [holon({ input: "ui/sub/app.html" })] });\n',
-    "ui/sub/app.html": '<!doctype html><html><head><title>Nested</title><link rel="stylesheet" href="./app.css" /></head><body><script type="module" src="./app.js"></script></body></html>',
-    "ui/sub/app.css": "body { --nested-marker: 42; }\n",
-    "ui/sub/app.js": 'import { connect } from "holon-ui/runtime";\nconsole.log(typeof connect);\n',
+    "vite.config.ts": 'import { defineConfig } from "vite";\nimport { holon } from "holon-ui/vite";\nexport default defineConfig({ root: "ui", build: { assetsDir: ".assets" }, plugins: [holon({ input: "ui/a/b/app.html", outDir: "build/site" })] });\n',
+    "ui/a/b/app.html": '<!doctype html><html><head><title>Nested</title><link rel="stylesheet" href="./app.css" /></head><body><img src="/logo.svg" /><script type="module" src="./app.js"></script></body></html>',
+    "ui/a/b/app.css": "body { --nested-marker: 42; }\n",
+    "ui/a/b/app.js": 'import { connect } from "holon-ui/runtime";\nconsole.log(typeof connect);\n',
+    "ui/public/logo.svg": "",
     "server.json": JSON.stringify({ name: "example.com/checkout", description: "Orders and totals", version: "1.2.0" }),
   });
-  assert.ok(nested.read("dist/web/sub/app.html").includes("application/ld+json"));
+  assert.ok(nested.read("build/site/a/b/app.html").includes("application/ld+json"));
   assert.deepEqual(readdirSync(join(nested.project, "dist/mcp")), ["index.html"]);
   const view = nested.read("dist/mcp/index.html");
   assert.ok(view.includes("ui/initialize"));
   assert.ok(view.includes("<style>body{--nested-marker:42}"));
+  assert.match(nested.stderr, /leaves logo\.svg out of the view/);
 
   const absolute = build({
     "vite.config.ts": 'import { resolve } from "node:path";\nimport { defineConfig } from "vite";\nimport { holon } from "holon-ui/vite";\nexport default defineConfig({ root: resolve("pages/sub"), plugins: [holon({ input: "pages/sub/app.html", mcp: false })] });\n',
@@ -181,12 +172,22 @@ test("holon({ input, outDir }) builds nested entries under an explicit root with
     "server.json": JSON.stringify({ name: "example.com/checkout", description: "Orders and totals", version: "1.2.0" }),
   });
   assert.ok(absolute.read("dist/web/app.html").includes("application/ld+json"));
+
+  const linked = createProject({
+    "vite.config.ts": 'import { defineConfig } from "vite";\nimport { holon } from "holon-ui/vite";\nexport default defineConfig({ root: "pages/ui", plugins: [holon({ input: "pages/ui/index.html", outDir: "dist/web", mcp: false })] });\n',
+    "pages/placeholder": "",
+  });
+  symlinkSync(join(linked, "ui"), join(linked, "pages/ui"));
+  const { status, stderr } = spawnSync(process.execPath, ["node_modules/vite/bin/vite.js", "build"], { cwd: linked, encoding: "utf8" });
+  assert.equal(status, 0, stderr);
+  assert.ok(existsSync(join(linked, "dist/web/index.html")));
 });
 
-test("holon refuses unsafe outDir and project-root inputs before cleaning any files", () => {
+test("holon refuses unsafe outDir, overlapping MCP outDir, and project-root inputs before cleaning any files", () => {
   for (const [label, config] of [
     ["project root outDir", 'holon({ outDir: ".", mcp: false })'],
     ["page root outDir", 'holon({ outDir: "ui", mcp: false })'],
+    ["mcp overlap outDir", 'holon({ outDir: "dist/mcp" })'],
     ["project root input", 'holon({ input: "index.html", mcp: false })'],
     ["empty root", 'holon({ mcp: false })'],
   ]) {

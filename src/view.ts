@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { EventEmitter, once } from "node:events";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
-import { isAbsolute, join, relative } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { build, createServerHotChannel, DevEnvironment, isCSSRequest, type HotPayload, type Plugin, type ResolvedConfig, type Rolldown, type ViteDevServer } from "vite";
 import { inlineScript, moduleUrl, type ViewModule, type ViewPage, type ViewUpdate } from "./view.protocol.js";
@@ -46,8 +46,10 @@ const mostPayloads = 100;
 function htmlEntry(config: ResolvedConfig): string {
   const configured = config.environments.mcp?.build.rolldownOptions.input ?? config.build.rolldownOptions.input;
   if (typeof configured !== "string") return "index.html";
-  const entry = relative(config.root, configured).replaceAll("\\", "/");
-  return !entry.startsWith("..") && !isAbsolute(entry) ? entry : relative(realpathSync(config.root), realpathSync(configured)).replaceAll("\\", "/");
+  const input = resolve(config.root, configured);
+  const rel = relative(config.root, input);
+  const entry = rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel) ? rel : relative(realpathSync(config.root), realpathSync(input));
+  return entry.replaceAll("\\", "/");
 }
 
 /** The Vite environment that the view's modules come from. It keeps what each revision of the page changed, and starts anew when Vite restarts. */
@@ -169,17 +171,32 @@ export class ViewEnvironment extends DevEnvironment {
     const styles: string[] = [];
     const scripts: string[] = [];
     this.inlineScripts.length = 0;
+    const entryBase = `http://holon.invalid${base}${this.#entry}`;
+    const resolveAsset = (url: string) => {
+      const resolved = new URL(url, entryBase);
+      return resolved.origin === "http://holon.invalid" && resolved.pathname.startsWith(base) ? `${resolved.pathname}${resolved.search}` : null;
+    };
     for (const element of document.querySelectorAll('script[type="module"], link[rel="stylesheet"]')) {
       const isScript = element.tagName === "SCRIPT";
       const url = element.getAttribute(isScript ? "src" : "href");
-      const resolved = url === null ? null : new URL(url, `http://holon.invalid${base}${this.#entry}`);
-      if (resolved && (resolved.origin !== "http://holon.invalid" || !resolved.pathname.startsWith(base))) continue;
-      const full = resolved ? `${resolved.pathname}${resolved.search}` : null;
+      const full = url === null ? null : resolveAsset(url);
+      if (url !== null && full === null) continue;
       if (full !== null && publicDir && existsSync(join(publicDir, full.slice(base.length).replace(/\?.*/, "")))) continue;
       // Vite's client, whose place the view takes, starts by setting the values that vite.config defines.
       const entry = full === null ? `/@holon-view/${this.inlineScripts.push(element.textContent!) - 1}.js` : full === `${base}@vite/client` ? "/@vite/env" : moduleUrl(full, base);
       (isScript ? scripts : styles).push(entry);
       element.remove();
+    }
+    if (this.#entry !== "index.html") {
+      for (const element of document.querySelectorAll("[src], [poster], [srcset]")) {
+        for (const attr of ["src", "poster"]) {
+          const val = element.getAttribute(attr);
+          const full = val && resolveAsset(val);
+          if (full) element.setAttribute(attr, full);
+        }
+        const srcset = element.getAttribute("srcset");
+        if (srcset) element.setAttribute("srcset", srcset.split(",").map(part => part.replace(/^\s*(\S+)/, (m, u) => m.replace(u, resolveAsset(u) ?? u))).join(","));
+      }
     }
     const script = document.createElement("script");
     script.setAttribute("type", "module");

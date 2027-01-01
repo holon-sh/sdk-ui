@@ -5,7 +5,7 @@
  */
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
-import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { defaultClientConditions, type Plugin } from "vite";
 
 /** Options for {@link holon}. Paths are relative to the project directory. */
@@ -38,10 +38,8 @@ function real(target: string): string {
   return parent === abs ? abs : join(real(parent), basename(abs));
 }
 
-function contains(outer: string, inner: string): boolean {
-  const rel = relative(outer, inner);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
-}
+const outside = (rel: string) => rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
+const contains = (outer: string, inner: string) => !outside(relative(outer, inner));
 
 /** The members of a server.json (https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json) that describe the app to a reader of its page. */
 interface ServerDetail {
@@ -130,7 +128,7 @@ export function holon(options: HolonOptions = {}): Plugin[] {
     generateBundle: {
       order: "post",
       async handler(_, bundle) {
-        const page = bundle["index.html"];
+        const page = bundle[entry];
         if (page?.type !== "asset" || typeof page.source !== "string") return;
         const publish = (fileName: string, source: string) => isPublic(fileName) || fileName in bundle || this.emitFile({ type: "asset", fileName, source });
         const domino: { createDocument(html: string): Document } = createRequire(import.meta.url)("@mixmark-io/domino");
@@ -148,7 +146,7 @@ export function holon(options: HolonOptions = {}): Plugin[] {
           const own = new Set(Array.from(document.querySelectorAll("meta"), meta => meta.getAttribute("property") ?? meta.getAttribute("name")));
           const tags = Object.entries({
             "og:type": "website",
-            "og:url": base,
+            "og:url": entry === "index.html" ? base : `${base}${entry}`,
             "og:title": title,
             "og:description": server.description,
             "og:image": `${base}og.png`,
@@ -166,12 +164,14 @@ export function holon(options: HolonOptions = {}): Plugin[] {
           if (video) publish("og-player.html", player);
         }
 
-        for (const element of document.querySelectorAll('script, style, template, noscript, [hidden], [aria-hidden="true"]')) element.remove();
-        const content = document.querySelector("main") ?? document.body;
-        const { default: TurndownService } = await import("turndown");
-        const converted = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced" }).turndown(content);
-        const markdown = /^#+ [^]*?\n\n[^#]/m.test(converted) ? converted : server && [`# ${title}`, server.description, server.websiteUrl].filter(Boolean).join("\n\n");
-        if (markdown) publish("index.md", `${markdown}\n`);
+        if (entry === "index.html") {
+          for (const element of document.querySelectorAll('script, style, template, noscript, [hidden], [aria-hidden="true"]')) element.remove();
+          const content = document.querySelector("main") ?? document.body;
+          const { default: TurndownService } = await import("turndown");
+          const converted = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced" }).turndown(content);
+          const markdown = /^#+ [^]*?\n\n[^#]/m.test(converted) ? converted : server && [`# ${title}`, server.description, server.websiteUrl].filter(Boolean).join("\n\n");
+          if (markdown) publish("index.md", `${markdown}\n`);
+        }
       },
     },
   }, {
@@ -181,38 +181,36 @@ export function holon(options: HolonOptions = {}): Plugin[] {
       projectDir = resolve(process.cwd());
       const resolvedRoot = userConfig.root !== undefined ? resolve(projectDir, userConfig.root) : dirname(resolve(projectDir, input));
       const resolvedInput = options.input !== undefined ? resolve(projectDir, options.input) : join(resolvedRoot, "index.html");
-      const realProject = real(projectDir);
-      const realRoot = real(resolvedRoot);
+      const [realProject, realRoot, realInput] = [real(projectDir), real(resolvedRoot), real(resolvedInput)];
       const rootRel = relative(realProject, realRoot);
-      if (rootRel === "" || rootRel.startsWith("..") || isAbsolute(rootRel)) {
+      if (rootRel === "" || outside(rootRel)) {
         throw new Error(`holon-ui/vite requires the page root to be a subdirectory of the project, not "${userConfig.root ?? input}"`);
       }
-      const realInput = real(resolvedInput);
-      const inputRel = relative(realRoot, realInput).replaceAll("\\", "/");
-      if (inputRel === "" || inputRel.startsWith("..") || isAbsolute(inputRel)) {
+      const inputRel = relative(realRoot, realInput);
+      if (inputRel === "" || outside(inputRel)) {
         throw new Error(`holon-ui/vite requires input "${input}" to be inside the page root`);
       }
-      entry = inputRel;
+      entry = inputRel.replaceAll("\\", "/");
       const resolvedOutDir = userConfig.build?.outDir !== undefined ? resolve(resolvedRoot, userConfig.build.outDir) : resolve(projectDir, outDir);
-      const realOutDir = real(resolvedOutDir);
-      if (contains(realOutDir, realProject) || contains(realOutDir, realRoot) || contains(realOutDir, realInput)) {
-        throw new Error(`holon-ui/vite refuses outDir "${userConfig.build?.outDir ?? outDir}" because emptying it would delete project or page sources`);
-      }
-      const mcpOutDir = resolve(projectDir, "dist/mcp");
-      if (mcp) {
-        const realMcpOutDir = real(mcpOutDir);
-        if (contains(realMcpOutDir, realProject) || contains(realMcpOutDir, realRoot) || contains(realMcpOutDir, realInput)) {
-          throw new Error('holon-ui/vite refuses MCP output "dist/mcp" because emptying it would delete project or page sources');
+      const protectedDirs = [realProject, realRoot, realInput];
+      const guardOutDir = (dir: string, label: string, extra: string[] = []) => {
+        const realDir = real(dir);
+        if ([...protectedDirs, ...extra].some(target => contains(realDir, target))) {
+          throw new Error(`holon-ui/vite refuses ${label} because emptying it would delete project, page, or build files`);
         }
-      }
+        return realDir;
+      };
+      const realOutDir = guardOutDir(resolvedOutDir, `outDir "${userConfig.build?.outDir ?? outDir}"`);
+      const mcpOutDir = resolve(projectDir, "dist/mcp");
+      if (mcp) guardOutDir(mcpOutDir, 'MCP output "dist/mcp"', [realOutDir]);
       const customInput = entry === "index.html" ? undefined : join(resolvedRoot, entry);
       return {
         root: relative(projectDir, resolvedRoot),
         ...(command === "build" && { base: "./" }),
         ...(mcp && { builder: {} }),
         build: {
-          outDir: relative(resolvedRoot, resolvedOutDir),
-          emptyOutDir: true,
+          outDir: resolvedOutDir,
+          emptyOutDir: userConfig.build?.emptyOutDir ?? true,
           ...(customInput && { rolldownOptions: { input: customInput } }),
         },
         ...(mcp && {
@@ -221,7 +219,7 @@ export function holon(options: HolonOptions = {}): Plugin[] {
               consumer: "client",
               resolve: { conditions: ["mcp-app", ...defaultClientConditions] },
               build: {
-                outDir: relative(resolvedRoot, mcpOutDir),
+                outDir: mcpOutDir,
                 copyPublicDir: false,
                 assetsInlineLimit: () => true,
                 rolldownOptions: {
@@ -244,7 +242,7 @@ export function holon(options: HolonOptions = {}): Plugin[] {
           const entryDir = posix.dirname(entry);
           for (const [name, file] of Object.entries(files)) {
             const rel = posix.relative(entryDir, name);
-            const href = rel.startsWith(".") ? rel : `./${rel}`;
+            const href = rel.startsWith("../") ? rel : `./${rel}`;
             const url = page.source.indexOf(`"${href}"`);
             const inlined = file.type === "chunk"
               ? `<script type="module">${file.code.replaceAll("<!--", "\\x3C!--")}`
@@ -254,7 +252,7 @@ export function holon(options: HolonOptions = {}): Plugin[] {
             page.source = page.source.replace(startTag, () => inlined);
             delete bundle[name];
           }
-          const paths = page.source.replace(/<(meta|link(?![^>]*stylesheet))\b[^>]*>/g, "").matchAll(/["'`(]\.{0,2}\/([\w-][^"'`()?#]*)/g);
+          const paths = page.source.replace(/<(meta|link(?![^>]*stylesheet))\b[^>]*>/g, "").matchAll(/["'`(](?:\.{0,2}\/)+([\w-][^"'`()?#]*)/g);
           const missing = new Set(Array.from(paths, ([, path]) => path!).filter(isPublic));
           if (missing.size) this.warn(`holon-ui/vite leaves ${[...missing].join(", ")} out of the view, which a host loads as one HTML file; import what the view needs instead of naming it in the public folder`);
           if (entry !== "index.html") {

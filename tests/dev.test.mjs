@@ -418,7 +418,8 @@ test("what a page sends on import.meta.hot reaches Vite's plugins, and gets a vi
 test("holon dev serves and watches a custom input entry and still denies server source files", async () => {
   const project = createProject({
     "server.py": "token = 'secret'",
-    "pages/sub/app.html": '<!doctype html><title>Custom</title><script type="module" src="./app.js"></script>',
+    "pages/sub/logo.svg": "<svg></svg>",
+    "pages/sub/app.html": '<!doctype html><title>Custom</title><img src="./logo.svg" /><script type="module" src="./app.js"></script>',
     "pages/sub/app.js": 'import { connect } from "holon-ui/runtime";\nconsole.log(typeof connect);\n',
     "vite.config.ts": 'import { holon } from "holon-ui/vite";\nexport default { plugins: [holon({ input: "pages/sub/app.html" })] };\n',
   });
@@ -428,6 +429,7 @@ test("holon dev serves and watches a custom input entry and still denies server 
   const first = await server.view("at=");
   assert.equal(first.error, undefined);
   assert.match(first.page.html, /<title>Custom<\/title>/);
+  assert.match(first.page.html, /src="data:image\/svg\+xml/);
   assert.ok(first.page.entries.includes("/app.js"));
   assert.ok(first.modules.some(({ code }) => code.includes("ui/initialize")));
 
