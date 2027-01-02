@@ -5,7 +5,7 @@ import { App } from "@modelcontextprotocol/ext-apps";
 import { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { CallError, connect } from "holon-ui/runtime";
+import { CallError, connect } from "@holon-sh/ui/runtime";
 
 const refusal = thrown => thrown instanceof CallError && thrown.message === "No such order." && thrown.data?.code === "not_found";
 

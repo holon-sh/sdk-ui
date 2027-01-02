@@ -1,4 +1,4 @@
-import { connect } from "holon-ui/runtime";
+import { connect } from "@holon-sh/ui/runtime";
 import "./styles.css";
 
 const { app } = await connect({ identity: { name: "example.com/checkout", version: "1" }, contract: null, own: "checkout", endpoint: "/mcp/checkout" });

@@ -4,6 +4,6 @@
  * [`Accept`](https://holonlabs.ai/docs/reference/typescript/holon-sh#Accept) and
  * [`MaxSize`](https://holonlabs.ai/docs/reference/typescript/holon-sh#MaxSize) of `holon-sh`.
  *
- * @module holon-ui/files
+ * @module @holon-sh/ui/files
  */
 export type { Accept, File, MaxSize } from "holon-sh";

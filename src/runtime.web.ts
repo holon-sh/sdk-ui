@@ -4,7 +4,7 @@
  *
  * ```ts
  * import { connect } from "#holon-ui";
- * import { CallError } from "holon-ui/runtime";
+ * import { CallError } from "@holon-sh/ui/runtime";
  *
  * const form = document.querySelector("form")!;
  * const answer = document.querySelector("output")!;
@@ -40,7 +40,7 @@
  * `#holon-ui` also has [`createApps`](https://holonlabs.ai/docs/reference/typescript/runtime#bindApps), for a page
  * that calls other apps too, each at an `endpoint` that the page gives.
  *
- * `holon-ui/runtime` also exports these from `holon-sh/runtime`, where their pages are:
+ * `@holon-sh/ui/runtime` also exports these from `holon-sh/runtime`, where their pages are:
  * [`CallError`](https://holonlabs.ai/docs/reference/typescript/holon-sh#CallError),
  * [`AppClient`](https://holonlabs.ai/docs/reference/typescript/runtime#AppClient),
  * [`Task`](https://holonlabs.ai/docs/reference/typescript/runtime#Task),
@@ -48,9 +48,9 @@
  * [`Event`](https://holonlabs.ai/docs/reference/typescript/runtime#Event) and
  * [the others](https://holonlabs.ai/docs/reference/typescript/runtime).
  *
- * @module holon-ui/runtime
+ * @module @holon-sh/ui/runtime
  */
-// holon-ui/runtime for a web page, a document of its own: package.json resolves to it unless the build sets mcp-app.
+// @holon-sh/ui/runtime for a web page, a document of its own: package.json resolves to it unless the build sets mcp-app.
 // The page calls its app over HTTP, and the browser's agent, if any, learns every tool through WebMCP, because nothing
 // else tells it about them. https://webmachinelearning.github.io/webmcp/#dom-document-modelcontext
 import { Client, getDisplayName, StreamableHTTPClientTransport, type Tool, type ToolAnnotations } from "@modelcontextprotocol/client";

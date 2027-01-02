@@ -10,13 +10,13 @@ const projects = [];
 // By then the servers that write to the projects are gone.
 process.once("exit", () => { for (const project of projects) rmSync(project, { recursive: true, force: true }); });
 
-// Copies the page fixture into a project of its own that has holon-ui and Vite installed, and returns its directory.
+// Copies the page fixture into a project of its own that has @holon-sh/ui and Vite installed, and returns its directory.
 export function createProject(files = {}) {
   const project = realpathSync(mkdtempSync(join(tmpdir(), "holon-ui-")));
   projects.push(project);
   cpSync(join(repository, "tests/fixtures/page"), project, { recursive: true });
   // A copy, because Vite treats a package outside node_modules as the project's own source.
-  const installed = join(project, "node_modules/holon-ui");
+  const installed = join(project, "node_modules/@holon-sh/ui");
   for (const path of ["package.json", "dist"]) cpSync(join(repository, path), join(installed, path), { recursive: true });
   symlinkSync(join(repository, "node_modules"), join(installed, "node_modules"));
   symlinkSync(join(repository, "node_modules/vite"), join(project, "node_modules/vite"));
