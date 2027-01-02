@@ -11,12 +11,12 @@ import { defaultClientConditions, type Plugin } from "vite";
 /** Options for {@link holon}. Paths are relative to the project directory. */
 export interface HolonOptions {
   /**
-   * The page's HTML entry file, inside a subdirectory of the project. Its directory becomes Vite's `root` unless Vite's
-   * config sets one.
+   * The page's HTML entry file (or files, when `mcp` is `false`), inside a subdirectory of the project. The first
+   * entry's directory becomes Vite's `root` unless Vite's config sets one.
    *
    * @defaultValue `"ui/index.html"`
    */
-  input?: string;
+  input?: string | string[];
   /**
    * Where the web page is written. Must not equal or contain the project directory, Vite's `root`, or `input`.
    *
@@ -90,7 +90,7 @@ export function holon(options: HolonOptions = {}): Plugin[] {
   let generated = "";
   let publicDir = "";
   let projectDir = "";
-  let entry = "index.html";
+  let entries = ["index.html"];
   const readServer = async (): Promise<ServerDetail | undefined> =>
     existsSync(declaration) ? JSON.parse(readFileSync(declaration, "utf8")) : existsSync(generated) ? (await import(`data:text/javascript;base64,${readFileSync(generated, "base64")}`)).default : undefined;
   const isPublic = (name: string) => publicDir !== "" && existsSync(join(publicDir, name));
@@ -128,49 +128,52 @@ export function holon(options: HolonOptions = {}): Plugin[] {
     generateBundle: {
       order: "post",
       async handler(_, bundle) {
-        const page = bundle[entry];
-        if (page?.type !== "asset" || typeof page.source !== "string") return;
         const publish = (fileName: string, source: string) => isPublic(fileName) || fileName in bundle || this.emitFile({ type: "asset", fileName, source });
         const domino: { createDocument(html: string): Document } = createRequire(import.meta.url)("@mixmark-io/domino");
-        const document = domino.createDocument(page.source);
         const server = await readServer();
-        const title = server?.title || document.title || server?.name;
+        const png = server?.websiteUrl && isPublic("og.png") ? readFileSync(join(publicDir, "og.png")) : undefined;
+        // https://www.w3.org/TR/png-3/#5PNG-file-signature
+        if (png && png.toString("latin1", 0, 16) !== "\x89PNG\r\n\x1a\n\0\0\0\rIHDR") this.error("holon-ui/vite found no PNG image in og.png");
 
-        if (server?.websiteUrl && isPublic("og.png")) {
-          const png = readFileSync(join(publicDir, "og.png"));
-          // https://www.w3.org/TR/png-3/#5PNG-file-signature
-          if (png.toString("latin1", 0, 16) !== "\x89PNG\r\n\x1a\n\0\0\0\rIHDR") this.error("holon-ui/vite found no PNG image in og.png");
-          const size = (name: string) => ({ [`${name}:width`]: png.readUInt32BE(16), [`${name}:height`]: png.readUInt32BE(20) });
-          const base = server.websiteUrl.replace(/(\/+(index\.html)?)?([?#].*)?$/, "/");
-          const video = isPublic("og.mp4");
-          const own = new Set(Array.from(document.querySelectorAll("meta"), meta => meta.getAttribute("property") ?? meta.getAttribute("name")));
-          const tags = Object.entries({
-            "og:type": "website",
-            "og:url": entry === "index.html" ? base : `${base}${entry}`,
-            "og:title": title,
-            "og:description": server.description,
-            "og:image": `${base}og.png`,
-            ...size("og:image"),
-            "twitter:card": video ? "player" : "summary_large_image",
-            ...(video && {
-              "og:video": `${base}og.mp4`,
-              "og:video:type": "video/mp4",
-              "twitter:player": `${base}og-player.html`,
-              ...size("twitter:player"),
-            }),
-          }).filter(([name]) => !own.has(name.split(":", 2).join(":")));
-          const html = tags.map(([name, content]) => `\n    <meta ${name.startsWith("og:") ? "property" : "name"}="${name}" content="${String(content).replace(/[&"]/g, character => `&#${character.charCodeAt(0)};`)}" />`).join("");
-          page.source = page.source.replace(/(?=<\/head>)|(?<=<\/title>)(?![^]*<\/head>)/i, () => html);
-          if (video) publish("og-player.html", player);
-        }
+        for (const name of entries) {
+          const page = bundle[name];
+          if (page?.type !== "asset" || typeof page.source !== "string") continue;
+          const document = domino.createDocument(page.source);
+          const title = server?.title || document.title || server?.name;
 
-        if (entry === "index.html") {
-          for (const element of document.querySelectorAll('script, style, template, noscript, [hidden], [aria-hidden="true"]')) element.remove();
-          const content = document.querySelector("main") ?? document.body;
-          const { default: TurndownService } = await import("turndown");
-          const converted = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced" }).turndown(content);
-          const markdown = /^#+ [^]*?\n\n[^#]/m.test(converted) ? converted : server && [`# ${title}`, server.description, server.websiteUrl].filter(Boolean).join("\n\n");
-          if (markdown) publish("index.md", `${markdown}\n`);
+          if (png && server?.websiteUrl) {
+            const size = (tag: string) => ({ [`${tag}:width`]: png.readUInt32BE(16), [`${tag}:height`]: png.readUInt32BE(20) });
+            const base = server.websiteUrl.replace(/(\/+(index\.html)?)?([?#].*)?$/, "/");
+            const video = isPublic("og.mp4");
+            const own = new Set(Array.from(document.querySelectorAll("meta"), meta => meta.getAttribute("property") ?? meta.getAttribute("name")));
+            const tags = Object.entries({
+              "og:type": "website",
+              "og:url": name === "index.html" ? base : `${base}${name}`,
+              "og:title": title,
+              "og:description": server.description,
+              "og:image": `${base}og.png`,
+              ...size("og:image"),
+              "twitter:card": video ? "player" : "summary_large_image",
+              ...(video && {
+                "og:video": `${base}og.mp4`,
+                "og:video:type": "video/mp4",
+                "twitter:player": `${base}og-player.html`,
+                ...size("twitter:player"),
+              }),
+            }).filter(([tag]) => !own.has(tag.split(":", 2).join(":")));
+            const html = tags.map(([tag, content]) => `\n    <meta ${tag.startsWith("og:") ? "property" : "name"}="${tag}" content="${String(content).replace(/[&"]/g, character => `&#${character.charCodeAt(0)};`)}" />`).join("");
+            page.source = page.source.replace(/(?=<\/head>)|(?<=<\/title>)(?![^]*<\/head>)/i, () => html);
+            if (video) publish("og-player.html", player);
+          }
+
+          if (name === "index.html") {
+            for (const element of document.querySelectorAll('script, style, template, noscript, [hidden], [aria-hidden="true"]')) element.remove();
+            const content = document.querySelector("main") ?? document.body;
+            const { default: TurndownService } = await import("turndown");
+            const converted = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced" }).turndown(content);
+            const markdown = /^#+ [^]*?\n\n[^#]/m.test(converted) ? converted : server && [`# ${title}`, server.description, server.websiteUrl].filter(Boolean).join("\n\n");
+            if (markdown) publish("index.md", `${markdown}\n`);
+          }
         }
       },
     },
@@ -179,20 +182,26 @@ export function holon(options: HolonOptions = {}): Plugin[] {
     // A built page names its files relatively, so it works at any path. A development server needs the path it serves at.
     config: (userConfig, { command }) => {
       projectDir = resolve(process.cwd());
-      const resolvedRoot = userConfig.root !== undefined ? resolve(projectDir, userConfig.root) : dirname(resolve(projectDir, input));
-      const resolvedInput = options.input !== undefined ? resolve(projectDir, options.input) : join(resolvedRoot, "index.html");
-      const [realProject, realRoot, realInput] = [real(projectDir), real(resolvedRoot), real(resolvedInput)];
+      const inputs = Array.isArray(input) ? input : [input];
+      if (inputs.length === 0) throw new Error("holon-ui/vite requires at least one HTML input");
+      if (Array.isArray(input) && mcp) throw new Error("holon-ui/vite supports multiple inputs only when mcp is false");
+      const resolvedRoot = userConfig.root !== undefined ? resolve(projectDir, userConfig.root) : dirname(resolve(projectDir, inputs[0]!));
+      const resolvedInputs = options.input !== undefined ? inputs.map(file => resolve(projectDir, file)) : [join(resolvedRoot, "index.html")];
+      const [realProject, realRoot] = [real(projectDir), real(resolvedRoot)];
       const rootRel = relative(realProject, realRoot);
       if (rootRel === "" || outside(rootRel)) {
-        throw new Error(`holon-ui/vite requires the page root to be a subdirectory of the project, not "${userConfig.root ?? input}"`);
+        throw new Error(`holon-ui/vite requires the page root to be a subdirectory of the project, not "${userConfig.root ?? inputs[0]}"`);
       }
-      const inputRel = relative(realRoot, realInput);
-      if (inputRel === "" || outside(inputRel)) {
-        throw new Error(`holon-ui/vite requires input "${input}" to be inside the page root`);
-      }
-      entry = inputRel.replaceAll("\\", "/");
+      const realInputs = resolvedInputs.map(real);
+      entries = realInputs.map((realInput, i) => {
+        const inputRel = relative(realRoot, realInput);
+        if (inputRel === "" || outside(inputRel)) {
+          throw new Error(`holon-ui/vite requires input "${inputs[i]}" to be inside the page root`);
+        }
+        return inputRel.replaceAll("\\", "/");
+      });
       const resolvedOutDir = userConfig.build?.outDir !== undefined ? resolve(resolvedRoot, userConfig.build.outDir) : resolve(projectDir, outDir);
-      const protectedDirs = [realProject, realRoot, realInput];
+      const protectedDirs = [realProject, realRoot, ...realInputs];
       const guardOutDir = (dir: string, label: string, extra: string[] = []) => {
         const realDir = real(dir);
         if ([...protectedDirs, ...extra].some(target => contains(realDir, target))) {
@@ -202,8 +211,8 @@ export function holon(options: HolonOptions = {}): Plugin[] {
       };
       const realOutDir = guardOutDir(resolvedOutDir, `outDir "${userConfig.build?.outDir ?? outDir}"`);
       const mcpOutDir = resolve(projectDir, "dist/mcp");
-      if (mcp) guardOutDir(mcpOutDir, 'MCP output "dist/mcp"', [realOutDir, join(realOutDir, entry)]);
-      const customInput = entry === "index.html" ? undefined : join(resolvedRoot, entry);
+      if (mcp) guardOutDir(mcpOutDir, 'MCP output "dist/mcp"', [realOutDir, join(realOutDir, entries[0]!)]);
+      const customInput = entries.length === 1 && entries[0] === "index.html" ? undefined : entries.length === 1 ? join(resolvedRoot, entries[0]!) : entries.map(e => join(resolvedRoot, e));
       return {
         root: relative(projectDir, resolvedRoot),
         ...(command === "build" && { base: "./" }),
@@ -237,6 +246,7 @@ export function holon(options: HolonOptions = {}): Plugin[] {
       generateBundle: {
         order: "post",
         handler(_, bundle) {
+          const entry = entries[0]!;
           const { [entry]: page, ...files } = bundle;
           if (page?.type !== "asset" || typeof page.source !== "string") return this.error(`holon-ui/vite builds the view from ${input}`);
           const entryDir = posix.dirname(entry);

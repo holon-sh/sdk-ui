@@ -123,14 +123,17 @@ test("vite build fails when the view would need a file beside it", () => {
   assert.throws(() => build(files), /cannot inline assets\/worker/);
 });
 
-test("holon({ mcp: false, input, outDir }) builds custom entries, respects emptyOutDir, and adds previews", () => {
-  const webOnly = build({
-    "vite.config.ts": fixture("vite.config.ts").replace("holon()", "holon({ mcp: false })"),
+test("holon({ mcp: false, input, outDir }) builds single and multi-entry web apps, respects emptyOutDir, and adds previews", () => {
+  const multi = build({
+    "vite.config.ts": 'import { defineConfig } from "vite";\nimport { holon } from "holon-ui/vite";\nexport default defineConfig({ plugins: [holon({ input: ["ui/index.html", "ui/operator/index.html"], mcp: false })] });\n',
+    "ui/operator/index.html": '<!doctype html><html><head><title>Operator</title></head><body><script type="module" src="./operator.js"></script></body></html>',
+    "ui/operator/operator.js": 'console.log("op");\n',
     "server.json": JSON.stringify({ name: "example.com/checkout", description: "Orders and totals", version: "1.2.0" }),
   });
-  assert.ok(webOnly.read("dist/web/index.html").includes("application/ld+json"));
-  assert.equal(webOnly.read("dist/web/index.md"), "# Checkout\n\nOrders and totals\n");
-  assert.equal(existsSync(join(webOnly.project, "dist/mcp")), false);
+  assert.ok(multi.read("dist/web/index.html").includes("application/ld+json"));
+  assert.ok(multi.read("dist/web/operator/index.html").includes("application/ld+json"));
+  assert.equal(multi.read("dist/web/index.md"), "# Checkout\n\nOrders and totals\n");
+  assert.equal(existsSync(join(multi.project, "dist/mcp")), false);
 
   const custom = build({
     "vite.config.ts": 'import { defineConfig } from "vite";\nimport { holon } from "holon-ui/vite";\nexport default defineConfig({ build: { emptyOutDir: false }, plugins: [holon({ input: "ui/follow-up.html", outDir: "dist/followup-web", mcp: false })] });\n',
@@ -180,6 +183,9 @@ test("holon refuses unsafe outDir, overlapping MCP output, and project-root inpu
     ["mcp overlap outDir", 'plugins: [holon({ outDir: "dist/mcp" })]'],
     ["mcp overlap nested entry", 'root: "ui", plugins: [holon({ input: "ui/mcp/app.html", outDir: "dist" })]'],
     ["project root input", 'plugins: [holon({ input: "index.html", mcp: false })]'],
+    ["empty input array", 'plugins: [holon({ input: [], mcp: false })]'],
+    ["array input with mcp", 'plugins: [holon({ input: ["ui/index.html", "ui/mcp/app.html"] })]'],
+    ["array input escaping root", 'plugins: [holon({ input: ["ui/index.html", "index.html"], mcp: false })]'],
     ["empty root", 'root: "", plugins: [holon({ mcp: false })]'],
     ["symlinked outDir", 'plugins: [holon({ outDir: "out-link", mcp: false })]', "out-link"],
   ]) {
