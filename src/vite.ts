@@ -1,7 +1,7 @@
 /**
  * The Vite plugin that builds an app's page.
  *
- * @module holon-ui/vite
+ * @module @holon-sh/ui/vite
  */
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -30,7 +30,7 @@ const player = `<!doctype html>
  *
  * ```ts
  * import { defineConfig } from "vite";
- * import { holon } from "holon-ui/vite";
+ * import { holon } from "@holon-sh/ui/vite";
  *
  * export default defineConfig({ plugins: [holon()] });
  * ```
@@ -101,7 +101,7 @@ export function holon(): Plugin[] {
         if (server?.websiteUrl && isPublic("og.png")) {
           const png = readFileSync(join(publicDir, "og.png"));
           // https://www.w3.org/TR/png-3/#5PNG-file-signature
-          if (png.toString("latin1", 0, 16) !== "\x89PNG\r\n\x1a\n\0\0\0\rIHDR") this.error("holon-ui/vite found no PNG image in og.png");
+          if (png.toString("latin1", 0, 16) !== "\x89PNG\r\n\x1a\n\0\0\0\rIHDR") this.error("@holon-sh/ui/vite found no PNG image in og.png");
           const size = (name: string) => ({ [`${name}:width`]: png.readUInt32BE(16), [`${name}:height`]: png.readUInt32BE(20) });
           const base = server.websiteUrl.replace(/(\/+(index\.html)?)?([?#].*)?$/, "/");
           const video = isPublic("og.mp4");
@@ -160,20 +160,20 @@ export function holon(): Plugin[] {
       order: "post",
       handler(_, bundle) {
         const { "index.html": page, ...files } = bundle;
-        if (page?.type !== "asset" || typeof page.source !== "string") return this.error("holon-ui/vite builds the view from ui/index.html");
+        if (page?.type !== "asset" || typeof page.source !== "string") return this.error("@holon-sh/ui/vite builds the view from ui/index.html");
         for (const [name, file] of Object.entries(files)) {
           const url = page.source.indexOf(`"./${name}"`);
           const inlined = file.type === "chunk"
             ? `<script type="module">${file.code.replaceAll("<!--", "\\x3C!--")}`
             : typeof file.source === "string" ? `<style>${file.source.replaceAll("</", "<\\/")}</style>` : undefined;
-          if (url < 0 || inlined === undefined) this.error(`holon-ui/vite cannot inline ${name} into the view, which a host loads as one HTML file; import a worker with ?worker&inline`);
+          if (url < 0 || inlined === undefined) this.error(`@holon-sh/ui/vite cannot inline ${name} into the view, which a host loads as one HTML file; import a worker with ?worker&inline`);
           const startTag = page.source.slice(page.source.lastIndexOf("<", url), page.source.indexOf(">", url) + 1);
           page.source = page.source.replace(startTag, () => inlined);
           delete bundle[name];
         }
         const paths = page.source.replace(/<(meta|link(?![^>]*stylesheet))\b[^>]*>/g, "").matchAll(/["'`(]\.{0,2}\/([\w-][^"'`()?#]*)/g);
         const missing = new Set(Array.from(paths, ([, path]) => path!).filter(isPublic));
-        if (missing.size) this.warn(`holon-ui/vite leaves ${[...missing].join(", ")} out of the view, which a host loads as one HTML file; import what the view needs instead of naming it in the public folder`);
+        if (missing.size) this.warn(`@holon-sh/ui/vite leaves ${[...missing].join(", ")} out of the view, which a host loads as one HTML file; import what the view needs instead of naming it in the public folder`);
       },
     },
   }];

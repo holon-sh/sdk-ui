@@ -1,5 +1,5 @@
-import { CallError, type AppClient, type Connect } from "holon-ui/runtime";
-import type { Accept, File, MaxSize } from "holon-ui/files";
+import { CallError, type AppClient, type Connect } from "@holon-sh/ui/runtime";
+import type { Accept, File, MaxSize } from "@holon-sh/ui/files";
 import { z } from "zod";
 
 interface Shop {

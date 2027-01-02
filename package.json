@@ -1,5 +1,5 @@
 {
-  "name": "holon-ui",
+  "name": "@holon-sh/ui",
   "version": "0.0.1",
   "description": "Typed MCP clients for browser pages: one connect() for MCP Apps views and WebMCP pages.",
   "repository": {

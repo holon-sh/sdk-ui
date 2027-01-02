@@ -1,4 +1,4 @@
-// holon-ui/runtime for an MCP Apps view in a host's iframe: package.json resolves to it under the mcp-app condition,
+// @holon-sh/ui/runtime for an MCP Apps view in a host's iframe: package.json resolves to it under the mcp-app condition,
 // which the view's build sets. The host is the app's MCP client, so its agent already has the app's tools: the view
 // offers it only the page's own tools, and calls its app through the host.
 // https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx#standard-mcp-messages

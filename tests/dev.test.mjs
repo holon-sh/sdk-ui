@@ -10,9 +10,9 @@ import { text } from "node:stream/consumers";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createProject, fixture, repository } from "./project.mjs";
 
-const bin = join("node_modules/holon-ui", JSON.parse(readFileSync(join(repository, "package.json"), "utf8")).bin["holon-ui-dev"]);
+const bin = join("node_modules/@holon-sh/ui", JSON.parse(readFileSync(join(repository, "package.json"), "utf8")).bin["holon-ui-dev"]);
 
-const config = (plugin, rest = "") => `import { holon } from "holon-ui/vite";\nexport default { plugins: [holon(), ${plugin}], ${rest} };`;
+const config = (plugin, rest = "") => `import { holon } from "@holon-sh/ui/vite";\nexport default { plugins: [holon(), ${plugin}], ${rest} };`;
 const restarted = '{ name: "stage", transformIndexHtml: () => [{ tag: "meta", attrs: { name: "stage", content: "restarted" } }] }';
 
 // Asks again until check stops throwing, and returns what it returned.
@@ -279,7 +279,7 @@ test("a view first reads the page with every module it runs, which call the app 
   assert.ok(modules.some(({ code }) => code.includes("ui/initialize")));
   assert.match(moduleOf({ modules }, "/format.js").code, /Total due/, "a dynamic import comes along");
   assert.match(moduleOf({ modules }, "/styles.css").code, /url\(\\?"?data:application\/octet-stream;base64,A{100}/, "a host lets the view load no file");
-  assert.ok(modules.length < 25, `${modules.length} modules: holon-ui's dependencies come bundled`);
+  assert.ok(modules.length < 25, `${modules.length} modules: @holon-sh/ui's dependencies come bundled`);
 });
 
 test("a view waits for a change, and gets Vite's update with the module that changed", async () => {

@@ -1,11 +1,11 @@
-# holon-ui
+# @holon-sh/ui
 
 [![Docs](https://img.shields.io/badge/docs-holonlabs.ai-blue)](https://holonlabs.ai/docs/)
-[![Reference](https://img.shields.io/badge/reference-TypeDoc-blue)](https://holonlabs.ai/docs/reference/holon-ui)
+[![Reference](https://img.shields.io/badge/reference-TypeDoc-blue)](https://holonlabs.ai/holon/docs/reference/ui)
 
 Holon allows functions to be usable by both agents (e.g. Claude, ChatGPT) *and* web apps and other services.
 
-`holon-ui` is the part for web pages. A page calls your app's functions through a typed client.
+`@holon-sh/ui` is the part for web pages. A page calls your app's functions through a typed client.
 
 The app declares a function, here in [TypeScript](https://github.com/holon-sh/sdk-ts). It can also be in [Python](https://github.com/holon-sh/sdk-py) or [Go](https://github.com/holon-sh/sdk-go):
 
