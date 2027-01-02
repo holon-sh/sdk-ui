@@ -5,7 +5,9 @@ import { App } from "@modelcontextprotocol/ext-apps";
 import { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { CallError, connect } from "holon-ui/runtime";
+import { downloads as shDownloads } from "holon-sh/runtime";
+import { CallError, connect, downloads as runtimeDownloads } from "holon-ui/runtime";
+import { downloads } from "holon-ui/files";
 
 const refusal = thrown => thrown instanceof CallError && thrown.message === "No such order." && thrown.data?.code === "not_found";
 
@@ -40,6 +42,7 @@ test("a view introduces itself, calls the app through the host, and disconnects 
   assert.deepEqual(await page.app.get_order({ id: "abc" }), { total: 3 });
   await assert.rejects(page.app.get_order({ id: "missing" }), refusal);
   assert.deepEqual(await page.app.resources["orders://summary"].read(), { total: 1 });
+  assert.deepEqual([downloads, runtimeDownloads], [shDownloads, shDownloads]);
   const closed = new Promise(resolve => { bridge.onclose = resolve; });
   await page.close();
   await closed;
