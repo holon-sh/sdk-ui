@@ -202,7 +202,7 @@ export function holon(options: HolonOptions = {}): Plugin[] {
       };
       const realOutDir = guardOutDir(resolvedOutDir, `outDir "${userConfig.build?.outDir ?? outDir}"`);
       const mcpOutDir = resolve(projectDir, "dist/mcp");
-      if (mcp) guardOutDir(mcpOutDir, 'MCP output "dist/mcp"', [realOutDir]);
+      if (mcp) guardOutDir(mcpOutDir, 'MCP output "dist/mcp"', [realOutDir, join(realOutDir, entry)]);
       const customInput = entry === "index.html" ? undefined : join(resolvedRoot, entry);
       return {
         root: relative(projectDir, resolvedRoot),

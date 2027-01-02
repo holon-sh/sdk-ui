@@ -195,7 +195,7 @@ export class ViewEnvironment extends DevEnvironment {
           if (full) element.setAttribute(attr, full);
         }
         const srcset = element.getAttribute("srcset");
-        if (srcset) element.setAttribute("srcset", srcset.split(",").map(part => part.replace(/^\s*(\S+)/, (m, u) => m.replace(u, resolveAsset(u) ?? u))).join(","));
+        if (srcset) element.setAttribute("srcset", srcset.replace(/(^|,\s*)(data:[^\s,]*,[^\s,]*|[^\s,]+)(\s+[^,]*)?/g, (_, sep, url, desc = "") => `${sep}${resolveAsset(url) ?? url}${desc}`));
       }
     }
     const script = document.createElement("script");
