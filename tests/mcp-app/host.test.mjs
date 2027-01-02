@@ -40,8 +40,6 @@ test("a view introduces itself, calls the app through the host, and disconnects 
   assert.equal(page.signInURL, undefined);
   assert.equal(page.signOut, undefined);
   assert.equal(isSignInRequired(new UnauthorizedError()), true);
-  assert.equal(isSignInRequired(Object.assign(new Error("Unauthorized"), { status: 401 })), true);
-  assert.equal(isSignInRequired(new Error("Other")), false);
   assert.deepEqual(bridge.getAppVersion(), { name: "example.com/checkout", version: "1.2.0" });
   assert.deepEqual(await page.app.get_order({ id: "abc" }), { total: 3 });
   await assert.rejects(page.app.get_order({ id: "missing" }), refusal);

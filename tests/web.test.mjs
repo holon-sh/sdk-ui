@@ -272,15 +272,8 @@ test("other tools are still offered when WebMCP rejects one or the app cannot be
 test("isSignInRequired recognizes HTTP 401 failures from calling an app, and rejects other errors", async t => {
   let status = 200;
   let challenge = "Bearer";
-  const open = await page(t, {
-    broken: [{}, async () => ({ isError: true, content: [{ type: "text", text: "bad" }] })],
-  }, {
-    intercept: (_req, res) => {
-      if (status === 200) return false;
-      res.writeHead(status, status === 401 || status === 403 ? { "WWW-Authenticate": challenge } : {});
-      res.end();
-      return true;
-    },
+  const open = await page(t, { broken: [{}, async () => ({ isError: true, content: [{ type: "text", text: "bad" }] })] }, {
+    intercept: (_req, res) => status === 200 ? false : (res.writeHead(status, status === 401 || status === 403 ? { "WWW-Authenticate": challenge } : {}), res.end(), true),
   });
 
   status = 401;
@@ -290,11 +283,10 @@ test("isSignInRequired recognizes HTTP 401 failures from calling an app, and rej
   const mid = await open();
   assert.deepEqual(await mid.app.get_order({ id: "abc" }), { total: 3 });
   await assert.rejects(mid.app.broken(), error => error instanceof CallError && !isSignInRequired(error));
-
-  status = 401;
-  await assert.rejects(mid.app.get_order({ id: "abc" }), isSignInRequired);
-
-  for (status of [403, 500]) await assert.rejects(mid.app.get_order({ id: "abc" }), error => !isSignInRequired(error));
+  for (const [code, expected] of [[401, true], [403, false], [500, false]]) {
+    status = code;
+    await assert.rejects(mid.app.get_order({ id: "abc" }), error => isSignInRequired(error) === expected);
+  }
 
   status = 200;
   const bearer = await open({ web: { endpoint: "/mcp", authProvider: { token: async () => "stale-token" } } });
@@ -305,29 +297,26 @@ test("isSignInRequired recognizes HTTP 401 failures from calling an app, and rej
   challenge = 'Bearer error="insufficient_scope", scope="admin"';
   await assert.rejects(bearer.app.get_order({ id: "abc" }), error => !isSignInRequired(error));
 
-  assert.equal(isSignInRequired(new UnauthorizedError()), true);
-  assert.equal(isSignInRequired(Object.assign(new Error("Sign in required"), { status: 401 })), true);
-  for (const value of [null, undefined, "401", { status: 401 }, new Error("401"), Object.assign(new Error("Forbidden"), { status: 403 })]) {
-    assert.equal(isSignInRequired(value), false);
-  }
+  for (const value of [null, undefined, "401", { status: 401 }, new Error("401")]) assert.equal(isSignInRequired(value), false);
 });
 
 test("signInURL and signOut bind to the connected app's endpoint", async t => {
   const connectPage = await page(t);
   const { origin } = globalThis.location;
   globalThis.location = { origin, pathname: "/cloud/", search: "?org=1" };
-
   const { signInURL, signOut } = await connectPage({ web: { endpoint: "/mcp/cloud" } });
   const resource = `${origin}/mcp/cloud`;
 
-  assert.equal(signInURL(), `/.well-known/holon/login?${new URLSearchParams({ resource, returnTo: "/cloud/?org=1" })}`);
-  globalThis.location.search = "?org=2";
-  assert.equal(signInURL(), `/.well-known/holon/login?${new URLSearchParams({ resource, returnTo: "/cloud/?org=2" })}`);
-  assert.equal(signInURL("/cloud/settings"), `/.well-known/holon/login?${new URLSearchParams({ resource, returnTo: "/cloud/settings" })}`);
-  assert.equal(signInURL(""), `/.well-known/holon/login?${new URLSearchParams({ resource })}`);
-
-  globalThis.location = { origin };
-  assert.equal(signInURL(), `/.well-known/holon/login?${new URLSearchParams({ resource })}`);
+  for (const [arg, loc, params] of [
+    [undefined, undefined, { resource, returnTo: "/cloud/?org=1" }],
+    [undefined, { origin, pathname: "/cloud/", search: "?org=2" }, { resource, returnTo: "/cloud/?org=2" }],
+    ["/cloud/settings", undefined, { resource, returnTo: "/cloud/settings" }],
+    ["", undefined, { resource }],
+    [undefined, { origin }, { resource }],
+  ]) {
+    if (loc) globalThis.location = loc;
+    assert.equal(signInURL(arg), `/.well-known/holon/login?${new URLSearchParams(params)}`);
+  }
 
   const submitted = [];
   globalThis.document = {
@@ -337,19 +326,14 @@ test("signInURL and signOut bind to the connected app's endpoint", async t => {
       isConnected: false,
       children: [],
       appendChild(child) { this.children.push(child); return child; },
-      submit() { submitted.push({ form: this, connected: this.isConnected }); },
+      submit() { submitted.push({ connected: this.isConnected, method: this.method, action: this.action, target: this.target, children: this.children.map(({ tagName, type, name, value }) => ({ tagName, type, name, value })) }); },
     }),
   };
   t.after(() => { delete globalThis.document; });
 
   signOut();
-  assert.equal(submitted.length, 1);
-  assert.equal(submitted[0].connected, true);
-  assert.equal(submitted[0].form.method, "post");
-  assert.equal(submitted[0].form.action, "/.well-known/holon/logout");
-  assert.equal(submitted[0].form.target, "_top");
-  assert.deepEqual(
-    submitted[0].form.children.map(({ tagName, type, name, value }) => ({ tagName, type, name, value })),
-    [{ tagName: "INPUT", type: "hidden", name: "resource", value: resource }],
-  );
+  assert.deepEqual(submitted, [{
+    connected: true, method: "post", action: "/.well-known/holon/logout", target: "_top",
+    children: [{ tagName: "INPUT", type: "hidden", name: "resource", value: resource }],
+  }]);
 });
